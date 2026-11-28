@@ -38,6 +38,8 @@ import app.vitranslator.phone.ui.T
 import app.vitranslator.phone.xbox.XboxAuth
 import app.vitranslator.phone.xbox.XboxConsole
 import app.vitranslator.phone.xbox.XboxStream
+import app.vitranslator.core.XboxHomeAction
+import app.vitranslator.core.XboxHomeWatch
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -54,6 +56,9 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
     private var wifi: WifiManager.WifiLock? = null
     private var stream: PsStream? = null
     private var xbox: XboxStream? = null
+    /** the Xbox's stream paused while the console shows Home (so games keep HDR and Atmos on the TV) */
+    private var homeWatch: XboxHomeWatch? = null
+    private var homeThread: Thread? = null
     private var card: app.vitranslator.phone.card.CardStream? = null
     private var source: Source? = null
 
@@ -196,6 +201,61 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
             return
         }
         xbox = XboxStream(this, console, prefs.xboxResolution, reader, this).also { it.start() }
+        watchHome(console, prefs.xboxResolution, reader)
+    }
+
+    /**
+     * A game that starts or comes back from the Xbox's Home while Remote Play is connected plays
+     * without HDR and Dolby Atmos, on the TV too. So the console is asked which app is in front: on
+     * Home the stream ends (the translation stays on, paused), and it starts again a few seconds after
+     * a game is back (the shared core's XboxHomeWatch decides).
+     */
+    private fun watchHome(console: app.vitranslator.phone.xbox.XboxConsole, resolution: Int, reader: app.vitranslator.phone.read.Reader) {
+        val w = try {
+            XboxHomeWatch(XboxAuth.account(this), console.serverId)
+        } catch (e: Exception) {
+            Log.w(TAG, "home watch", e)
+            return
+        }
+        homeWatch = w
+        homeThread = Thread({
+            var focus: String? = null
+            while (homeWatch === w) {
+                val c = w.check()
+                if (homeWatch !== w) break
+                if (c.focus != focus) {
+                    focus = c.focus
+                    Log.i(TAG, "Xbox in front: $focus")
+                }
+                when (c.action) {
+                    XboxHomeAction.PAUSE -> main.post {
+                        if (homeWatch !== w) return@post
+                        xbox?.stop()
+                        xbox = null
+                        Live.setXboxHome(true)
+                    }
+                    XboxHomeAction.RESUME -> main.post {
+                        if (homeWatch !== w || xbox != null) return@post
+                        Live.setXboxHome(false)
+                        xbox = XboxStream(this, console, resolution, reader, this).also { it.start() }
+                    }
+                    XboxHomeAction.KEEP -> Unit
+                }
+                try {
+                    Thread.sleep(c.nextMs.toLong())
+                } catch (e: InterruptedException) {
+                    break
+                }
+            }
+            w.close()
+        }, "xbox-home").apply { isDaemon = true; start() }
+    }
+
+    private fun stopWatchingHome() {
+        homeWatch = null
+        homeThread?.interrupt()
+        homeThread = null
+        Live.setXboxHome(false)
     }
 
     override fun onState(state: XboxStream.State, detail: String?) {
@@ -298,6 +358,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
         stopProjection()
         stream?.stop()
         stream = null
+        stopWatchingHome()
         xbox?.stop()
         xbox = null
         card?.stop()
@@ -371,6 +432,9 @@ object Live {
     /** the PS5 says it can't stream what it shows now (a screen or game that blocks Remote Play) */
     var cantDisplay = false
         private set
+    /** the Xbox's stream paused while the console shows Home (so the game keeps HDR and Atmos) */
+    var xboxHome = false
+        private set
     private val watchers = CopyOnWriteArrayList<Watcher>()
 
     fun set(s: State, d: String?) {
@@ -383,6 +447,12 @@ object Live {
 
     fun askPin(incorrect: Boolean) {
         watchers.forEach { it.askPin(incorrect) }
+    }
+
+    fun setXboxHome(home: Boolean) {
+        if (xboxHome == home) return
+        xboxHome = home
+        watchers.forEach { it.changed() }
     }
 
     fun setCantDisplay(cant: Boolean) {
