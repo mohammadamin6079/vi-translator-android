@@ -1,8 +1,13 @@
 package app.vitranslator.phone.ps
 
 import android.content.Context
-import java.util.Base64
 import android.util.Log
+import app.vitranslator.core.PsLinkFailureKind
+import app.vitranslator.core.psConsoleFromJson
+import app.vitranslator.core.psConsoleJson
+import app.vitranslator.core.psCredential
+import app.vitranslator.core.psLinkFailure
+import app.vitranslator.core.psPinOf
 import app.vitranslator.phone.ps.chiaki.ChiakiLog
 import app.vitranslator.phone.ps.chiaki.CreateError
 import app.vitranslator.phone.ps.chiaki.DiscoveryHost
@@ -14,11 +19,13 @@ import app.vitranslator.phone.ps.chiaki.RegistEventFailed
 import app.vitranslator.phone.ps.chiaki.RegistEventSuccess
 import app.vitranslator.phone.ps.chiaki.RegistInfo
 import app.vitranslator.phone.ps.chiaki.Target
-import org.json.JSONObject
 import java.net.InetSocketAddress
-import java.nio.charset.StandardCharsets
+import java.util.Base64
 
-/** The PS5 this phone is registered with (Remote Play's keys for it), kept across runs. */
+/**
+ * The PS5 this phone is registered with (Remote Play's keys for it), kept across runs as the
+ * desktop keeps it (the shared core's JSON).
+ */
 data class PsConsole(
     val host: String,
     val nickname: String,
@@ -26,31 +33,14 @@ data class PsConsole(
     val registKey: ByteArray,
     val rpKey: ByteArray,
 ) {
-    fun toJson(): String = JSONObject()
-        .put("host", host).put("nickname", nickname)
-        .put("mac", b64(mac)).put("regist_key", b64(registKey)).put("rp_key", b64(rpKey)).toString()
+    fun toJson(): String = psConsoleJson(app.vitranslator.core.PsLinkedConsole(host, nickname, mac, registKey, rpKey))
 
     /** The number the PS5 wakes up for (its registration key, written in hex). */
     val credential: ULong?
-        get() {
-            val end = registKey.indexOfFirst { it == 0.toByte() }.let { if (it >= 0) it else registKey.size }
-            return try {
-                registKey.copyOfRange(0, end).toString(StandardCharsets.UTF_8).toULong(16)
-            } catch (e: NumberFormatException) {
-                null
-            }
-        }
+        get() = psCredential(registKey)
 
     companion object {
-        private fun b64(b: ByteArray) = Base64.getEncoder().encodeToString(b)
-        private fun unb64(s: String) = Base64.getDecoder().decode(s)
-
-        fun fromJson(s: String): PsConsole? = try {
-            val o = JSONObject(s)
-            PsConsole(o.getString("host"), o.optString("nickname"), unb64(o.getString("mac")), unb64(o.getString("regist_key")), unb64(o.getString("rp_key")))
-        } catch (e: Exception) {
-            null
-        }
+        fun fromJson(s: String): PsConsole? = psConsoleFromJson(s)?.let { PsConsole(it.host, it.nickname, it.mac, it.registKey, it.rpKey) }
     }
 }
 
@@ -108,27 +98,15 @@ object Ps5 {
     }
 
     /** An 8-digit PIN, as the PS5 shows it ("1234 5678"): its digits, or null. */
-    fun pinOf(typed: String): Int? {
-        val digits = typed.filter { !it.isWhitespace() && it != '-' }
-        if (digits.length != 8 || !digits.all { it in '0'..'9' }) return null
-        return digits.toInt()
-    }
+    fun pinOf(typed: String): Int? = psPinOf(typed)?.toInt()
 
     /** Why linking failed, from chiaki's log of it (its only event for a failure is "failed"). */
-    fun failureOf(log: List<String>): LinkResult {
-        val all = log.joinToString("\n")
-        fun has(vararg s: String) = s.any { all.contains(it, ignoreCase = true) }
-        return when {
-            // RP-Application-Reason 0x80108b09: "Regist failed, probably invalid PIN"
-            has("0x80108b09", "invalid PIN") -> LinkResult.WRONG_PIN
-            // 0x80108b02: "Invalid PSN ID"
-            has("0x80108b02", "Invalid PSN ID") -> LinkResult.ACCOUNT
-            has("refused the registration search") -> LinkResult.SCREEN_CLOSED
-            has("getaddrinfo", "timed out waiting for search response", "failed to connect", "connect failed", "Regist search failed", "failed to send search") -> LinkResult.NOT_FOUND
-            // (any other HTTP refusal once the PS5 answered: most often the PIN)
-            has("Regist received HTTP code") -> LinkResult.WRONG_PIN
-            else -> LinkResult.FAILED
-        }
+    fun failureOf(log: List<String>): LinkResult = when (psLinkFailure(log)) {
+        PsLinkFailureKind.WRONG_PIN -> LinkResult.WRONG_PIN
+        PsLinkFailureKind.ACCOUNT -> LinkResult.ACCOUNT
+        PsLinkFailureKind.SCREEN_CLOSED -> LinkResult.SCREEN_CLOSED
+        PsLinkFailureKind.NOT_FOUND -> LinkResult.NOT_FOUND
+        PsLinkFailureKind.OTHER -> LinkResult.FAILED
     }
 
     /**

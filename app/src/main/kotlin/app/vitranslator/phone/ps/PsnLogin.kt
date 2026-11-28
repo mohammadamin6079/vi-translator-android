@@ -7,80 +7,38 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
-import java.util.Base64
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import app.vitranslator.core.CoreException
+import app.vitranslator.core.psnAccount
+import app.vitranslator.core.psnCodeIn
+import app.vitranslator.core.psnIsRedirect
+import app.vitranslator.core.psnLoginUrl
+import app.vitranslator.core.psnRefusalIn
 import app.vitranslator.phone.Lang
-import org.json.JSONObject
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 import app.vitranslator.phone.ui.clearOfSystemBars
 
 /**
  * The PSN account ID, which registering with a PS5 needs: the user signs in on Sony's own page
  * (Remote Play's sign-in, as chiaki-ng does it), which sends back a code; the code gives a token,
  * and the token's details give the account's number (8 bytes, little-endian, in base64). The app
- * keeps only the account ID: no password, and the token is dropped.
+ * keeps only the account ID: no password, and the token is dropped. The sign-in's addresses and
+ * requests are the shared core's (as the desktop's and the iPhone's).
  */
 object Psn {
-    // Sony's Remote Play app (the PC one), as used by chiaki-ng (gui/include/psnaccountid.h)
-    private const val CLIENT_ID = "ba495a24-818c-472b-b12d-ff231c1b5745"
-    private const val CLIENT_SECRET = "mvaiZkRsAsI1IBkY"
-    const val REDIRECT = "https://remoteplay.dl.playstation.net/remoteplay/redirect"
-    private const val SCOPE = "psn:clientapp referenceDataService:countryConfig.read pushNotification:webSocket.desktop.connect sessionManager:remotePlaySession.system.update"
-    private const val TOKEN_URL = "https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/token"
-
     val loginUrl: String
-        get() = "https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/authorize?service_entity=urn:service-entity:psn" +
-            "&response_type=code&client_id=$CLIENT_ID&redirect_uri=${enc(REDIRECT)}&scope=${enc(SCOPE)}" +
-            "&request_locale=en_US&ui=pr&service_logo=ps&layout_type=popup&smcid=remoteplay&prompt=always&PlatformPrivacyWs1=minimal"
+        get() = psnLoginUrl()
 
-    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
-
-    private val basic = "Basic " + Base64.getEncoder().encodeToString("$CLIENT_ID:$CLIENT_SECRET".toByteArray())
+    /** Is this where Sony's page sends back to (never loaded: the code is taken from it)? */
+    fun isRedirect(url: String) = psnIsRedirect(url)
 
     /** The account ID (base64) for the code Sony's page redirected with. Blocking. */
-    fun accountId(code: String): String {
-        val body = "grant_type=authorization_code&code=${enc(code)}&scope=${enc(SCOPE)}&redirect_uri=${enc(REDIRECT)}"
-        val token = JSONObject(http(TOKEN_URL, body)).getString("access_token")
-        val info = JSONObject(http("$TOKEN_URL/${enc(token)}", null))
-        return accountIdOf(info.getString("user_id"))
-    }
-
-    /** The account's number (decimal) as Remote Play's account ID: 8 bytes little-endian, base64. */
-    fun accountIdOf(userId: String): String {
-        var n = userId.trim().toULong()
-        val b = ByteArray(8)
-        for (i in 0 until 8) {
-            b[i] = (n and 0xffUL).toByte()
-            n = n shr 8
-        }
-        return Base64.getEncoder().encodeToString(b)
-    }
-
-    private fun http(url: String, form: String?): String {
-        val c = URL(url).openConnection() as HttpURLConnection
-        try {
-            c.connectTimeout = 10000
-            c.readTimeout = 15000
-            c.setRequestProperty("Authorization", basic)
-            if (form != null) {
-                val bytes = form.toByteArray()
-                c.requestMethod = "POST"
-                c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                c.outputStream.use { it.write(bytes) }
-            }
-            val ok = c.responseCode in 200..299
-            val text = (if (ok) c.inputStream else c.errorStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
-            if (!ok) throw IOException("PSN answered ${c.responseCode}: ${text.take(200)}")
-            return text
-        } finally {
-            c.disconnect()
-        }
+    fun accountId(code: String): String = try {
+        psnAccount(code).accountId
+    } catch (e: CoreException) {
+        throw IOException((e as? CoreException.Failed)?.reason ?: e.toString())
     }
 }
 
@@ -122,13 +80,13 @@ class PsnLoginActivity : Activity() {
 
     /** Sony's page sends back to the redirect address with ?code=: take it, never load it. */
     private fun caught(u: Uri): Boolean {
-        if (!u.toString().startsWith(Psn.REDIRECT)) return false
+        if (!Psn.isRedirect(u.toString())) return false
         if (done) return true
         done = true
         web.stopLoading()
-        val code = u.getQueryParameter("code")
-        if (code.isNullOrEmpty()) {
-            finishWith(null, u.getQueryParameter("error_description") ?: u.getQueryParameter("error") ?: "no code")
+        val code = psnCodeIn(u.toString())
+        if (code == null) {
+            finishWith(null, psnRefusalIn(u.toString()))
             return true
         }
         Thread {
