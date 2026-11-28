@@ -118,3 +118,34 @@ class StreamStats {
         }
     }
 }
+
+/** The WebRTC offer's changes for the stream's options (the Xbox's). */
+object StreamSdp {
+    /**
+     * The video's most bitrate asked for in the offer (b=AS on its m-section, kbps; 0: the offer as it
+     * is). The console may keep to it or not: the receiver can only ask.
+     */
+    fun videoBitrate(sdp: String, kbps: Int): String {
+        if (kbps <= 0) return sdp
+        val eol = if (sdp.contains("\r\n")) "\r\n" else "\n"
+        val out = StringBuilder()
+        var inVideo = false
+        var added = false
+        for (line in sdp.split(eol)) {
+            if (line.startsWith("m=")) {
+                inVideo = line.startsWith("m=video")
+                added = false
+            } else if (inVideo && line.startsWith("b=AS:")) {
+                continue
+            }
+            out.append(line).append(eol)
+            // (b= comes after the m-section's c= line)
+            if (inVideo && !added && line.startsWith("c=")) {
+                out.append("b=AS:").append(kbps).append(eol)
+                added = true
+            }
+        }
+        // (split leaves an empty last piece after the final line break: not doubled)
+        return out.toString().removeSuffix(eol).let { if (sdp.endsWith(eol)) it else it.removeSuffix(eol) }
+    }
+}

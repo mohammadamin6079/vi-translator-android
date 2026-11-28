@@ -33,6 +33,8 @@ class PlayPanel(h: Host) : Panel(h) {
     private val preview = PreviewView(k, cfg)
     private val stageMsg: LinearLayout
     private val stats: TextView
+    /** the stream line (stream_stats): the Remote Play stream's fps, decode time, losses, bitrate, picture and decoder */
+    private val streamLine: TextView
 
     /**
      * The translations over the picture as the TVs draw them: the core's own TV page, loaded from
@@ -75,6 +77,12 @@ class PlayPanel(h: Host) : Panel(h) {
             setShadowLayer(4f, 0f, 1f, Color.BLACK)
             setPadding(k.dp(8), k.dp(6), k.dp(8), k.dp(6))
         }
+        streamLine = k.text("", k.base - 4f, Color.WHITE).apply {
+            setShadowLayer(4f, 0f, 1f, Color.BLACK)
+            setBackgroundColor(0x66000000)
+            setPadding(k.dp(6), k.dp(3), k.dp(6), k.dp(3))
+            visibility = View.GONE
+        }
         val buttons = k.row(
             k.iconButton(R.drawable.ic_camera, T("Translate the whole picture")) { snapshot() },
             k.iconButton(R.drawable.ic_fullscreen, T("Full screen")) { fullScreen() },
@@ -88,6 +96,7 @@ class PlayPanel(h: Host) : Panel(h) {
             addView(tvPage, FrameLayout.LayoutParams(-1, -1))
             addView(stageMsg, FrameLayout.LayoutParams(-1, -1))
             addView(stats, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
+            addView(streamLine, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(0, 0, k.dp(100), 0) })
             addView(buttons, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(k.dp(10), k.dp(10), k.dp(10), k.dp(10)) })
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(12) }
         }
@@ -192,6 +201,9 @@ class PlayPanel(h: Host) : Panel(h) {
         val r = App.reader
         stats.text = if (r != null && Live.state == Live.State.READING) T("{n} read · {ms} ms", "n" to r.read, "ms" to r.lastMs) else ""
         stats.visibility = if (stats.text.isEmpty() || !cfg.bool("fps_badge", false)) View.GONE else View.VISIBLE
+        val ss = App.streamStats
+        streamLine.text = if (ss != null && r != null && Live.state == Live.State.READING) ss.line(android.os.SystemClock.elapsedRealtime(), r.shown) else ""
+        streamLine.visibility = if (streamLine.text.isEmpty()) View.GONE else View.VISIBLE
     }
 
     // ---- what is running, at a glance (the desktop's .glance cards)
