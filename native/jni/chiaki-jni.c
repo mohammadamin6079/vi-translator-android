@@ -289,6 +289,13 @@ JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject 
 
 	connect_info.video_profile_auto_downgrade = true;
 
+	// the app's stream options (VI Translator; all off: chiaki's and the decoder's behaviour as before them)
+	jint decoder_kind = E->GetIntField(env, connect_info_obj, E->GetFieldID(env, connect_info_class, "decoder", "I"));
+	jboolean low_latency = E->GetBooleanField(env, connect_info_obj, E->GetFieldID(env, connect_info_class, "lowLatency", "Z"));
+	jboolean fast_recovery = E->GetBooleanField(env, connect_info_obj, E->GetFieldID(env, connect_info_class, "fastRecovery", "Z"));
+	// (fast recovery: chiaki also asks for a keyframe when a frame's error correction fails)
+	connect_info.enable_idr_on_fec_failure = fast_recovery;
+
 	session = CHIAKI_NEW(AndroidChiakiSession);
 	if(!session)
 	{
@@ -305,6 +312,9 @@ JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject 
 		session = NULL;
 		goto beach;
 	}
+	session->video_decoder.software = decoder_kind == 1;
+	session->video_decoder.low_latency = low_latency;
+	session->video_decoder.fast_recovery = fast_recovery;
 
 	// (no audio: the game is heard from the TV; the stream's audio is dropped unread)
 
@@ -317,8 +327,9 @@ JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject 
 		session = NULL;
 		goto beach;
 	}
+	session->video_decoder.session = &session->session;
 
-	session->java_session = E->NewGlobalRef(env, java_session);
+	session->java_session =E->NewGlobalRef(env, java_session);
 	session->java_session_class = E->NewGlobalRef(env, E->GetObjectClass(env, session->java_session));
 	session->java_session_event_connected_meth = E->GetMethodID(env, session->java_session_class, "eventConnected", "()V");
 	session->java_session_event_login_pin_request_meth = E->GetMethodID(env, session->java_session_class, "eventLoginPinRequest", "(Z)V");
@@ -413,6 +424,36 @@ JNIEXPORT void JNICALL JNI_FCN(sessionSetSurface)(JNIEnv *env, jobject obj, jlon
 {
 	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
 	android_chiaki_video_decoder_set_surface(&session->video_decoder, env, surface);
+}
+
+// The stream's numbers for the app's stream line: frames received, their bytes, frames lost, frames
+// the decoder couldn't take, pictures decoded, decode time (us, summed) and its count, keyframes asked for.
+JNIEXPORT void JNICALL JNI_FCN(sessionVideoStats)(JNIEnv *env, jobject obj, jlong ptr, jlongArray out)
+{
+	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
+	if(!session || !out || E->GetArrayLength(env, out) < 8)
+		return;
+	AndroidChiakiVideoStats s;
+	android_chiaki_video_decoder_get_stats(&session->video_decoder, &s);
+	jlong v[8] = { (jlong)s.samples, (jlong)s.bytes, (jlong)s.frames_lost, (jlong)s.bad,
+		(jlong)s.decoded, (jlong)s.decode_us, (jlong)s.decode_count, (jlong)s.idr_requests };
+	E->SetLongArrayRegion(env, out, 0, 8, v);
+}
+
+// The video decoder in use ("" until it's made).
+JNIEXPORT jstring JNICALL JNI_FCN(sessionDecoderName)(JNIEnv *env, jobject obj, jlong ptr)
+{
+	AndroidChiakiSession *session = (AndroidChiakiSession *)ptr;
+	char name[sizeof(session->video_decoder.name)];
+	name[0] = '\0';
+	if(session)
+	{
+		chiaki_mutex_lock(&session->video_decoder.codec_mutex);
+		memcpy(name, session->video_decoder.name, sizeof(name));
+		chiaki_mutex_unlock(&session->video_decoder.codec_mutex);
+		name[sizeof(name) - 1] = '\0';
+	}
+	return E->NewStringUTF(env, name);
 }
 
 JNIEXPORT void JNICALL JNI_FCN(sessionSetControllerState)(JNIEnv *env, jobject obj, jlong ptr, jobject controller_state_java)

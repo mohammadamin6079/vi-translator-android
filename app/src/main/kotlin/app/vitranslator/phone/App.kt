@@ -30,5 +30,9 @@ class App : Application() {
         /** Reading the game, while translating (TranslateService sets it). */
         @Volatile
         var reader: Reader? = null
+
+        /** The Remote Play stream's numbers, while it runs with the stream line on (stream_stats). */
+        @Volatile
+        var streamStats: app.vitranslator.phone.read.StreamStats? = null
     }
 }

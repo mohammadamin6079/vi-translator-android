@@ -56,6 +56,9 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
     private var xbox: XboxStream? = null
     private var card: app.vitranslator.phone.card.CardStream? = null
     private var source: Source? = null
+    /** the Remote Play stream's options (the core's Streaming settings), read as translating starts */
+    @Volatile
+    private var streamOptions = app.vitranslator.phone.read.StreamOptions()
 
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
@@ -135,6 +138,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
                     (0 until (c.optJSONArray("profiles")?.length() ?: 0)).map { c.getJSONArray("profiles").getJSONObject(it) }
                 val game = profile.firstOrNull { it.optString("id") == c.optString("profile") }?.optString("game")?.ifEmpty { null } ?: "gta6"
                 core.prepare(game, c.optString("target_lang").ifEmpty { "ar" })
+                streamOptions = app.vitranslator.phone.read.StreamOptions.from(c, prefs.streamLowLatency)
                 core.startServer()
             } catch (e: Exception) {
                 Log.e(TAG, "core", e)
@@ -146,6 +150,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
             }
             val reader = Reader(core)
             reader.power = getSystemService(PowerManager::class.java)
+            reader.options = streamOptions
             App.reader = reader
             main.post {
                 if (source == null) return@post
@@ -168,7 +173,10 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
             return
         }
         val res = if (prefs.psResolution == 720) VideoResolutionPreset.RES_720P else VideoResolutionPreset.RES_1080P
-        stream = PsStream(console, reader, this, File(cacheDir, "chiaki.log").path).also { it.start(res) }
+        stream = PsStream(console, reader, this, File(cacheDir, "chiaki.log").path).also {
+            it.start(res, streamOptions)
+            App.streamStats = it.stats
+        }
     }
 
     private fun startCard(prefs: Prefs) {
@@ -195,7 +203,10 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
             stopSelf()
             return
         }
-        xbox = XboxStream(this, console, prefs.xboxResolution, reader, this).also { it.start() }
+        xbox = XboxStream(this, console, prefs.xboxResolution, streamOptions, reader, this).also {
+            it.start()
+            App.streamStats = it.stats
+        }
     }
 
     override fun onState(state: XboxStream.State, detail: String?) {
@@ -305,6 +316,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
         source = null
         App.reader?.close()
         App.reader = null
+        App.streamStats = null
         wake?.takeIf { it.isHeld }?.release()
         wifi?.takeIf { it.isHeld }?.release()
         if (Live.state != Live.State.FAILED && Live.state != Live.State.ENDED) Live.set(Live.State.IDLE, null)

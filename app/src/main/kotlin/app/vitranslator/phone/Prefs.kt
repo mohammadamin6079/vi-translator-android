@@ -55,6 +55,14 @@ class Prefs(ctx: Context) {
         get() = p.getBoolean("xbox_web_player", false)
         set(v) = p.edit().putBoolean("xbox_web_player", v).apply()
 
+    /**
+     * the hardware video decoder's low-latency mode for Remote Play (Android 11's and the phone makers'
+     * keys; the core's Streaming settings have no such setting, so it's kept here), off by default
+     */
+    var streamLowLatency: Boolean
+        get() = p.getBoolean("stream_low_latency", false)
+        set(v) = p.edit().putBoolean("stream_low_latency", v).apply()
+
     /** the capture card's 4K picture (else 1080p, as the desktop's 4K switch) */
     var card4k: Boolean
         get() = p.getBoolean("card_4k", false)

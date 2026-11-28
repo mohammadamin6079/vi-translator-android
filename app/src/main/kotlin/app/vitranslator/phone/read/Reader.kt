@@ -51,33 +51,68 @@ class Reader(private val core: Core) {
     @Volatile
     var preview: ((Bitmap) -> Unit)? = null
 
+    /** The stream's options (set by the service before the stream starts). */
+    @Volatile
+    var options = StreamOptions()
+
+    /** frames the preview was given (the stream line's "shown") */
+    @Volatile
+    var shown = 0L
+        private set
+
+    /** The preview's own thread (the threaded stream option): the reading doesn't wait for the preview's picture. */
+    private val previewWorker by lazy { Executors.newSingleThreadExecutor { r -> Thread(r, "reader-preview").apply { isDaemon = true } } }
+    private val previewBusy = AtomicBoolean(false)
+
     /**
      * A new frame (on the producer's thread). True when it was taken: it was copied before this
      * returns, so the producer can let the frame go either way.
      */
     fun offer(frame: Frame): Boolean {
-        offered++
-        val now = SystemClock.elapsedRealtime()
-        if (now < nextAt) return false
-        if (!busy.compareAndSet(false, true)) return false
+        if (!reserve()) return false
+        if (options.threaded) {
+            // (the producer's copy may come later, from another thread: Frame.snapshotLater)
+            frame.snapshotLater { snap -> if (snap == null) cancel() else deliver(snap) }
+            return true
+        }
         val snap = try {
             frame.snapshot()
         } catch (e: RuntimeException) {
             Log.w(TAG, "copy failed", e)
-            busy.set(false)
+            cancel()
             return false
         }
+        deliver(snap)
+        return true
+    }
+
+    /** A frame is there (on the producer's thread): true when the reader takes it, and then exactly one [deliver] or [cancel] follows. */
+    private fun reserve(): Boolean {
+        offered++
+        val now = SystemClock.elapsedRealtime()
+        if (now < nextAt) return false
+        return busy.compareAndSet(false, true)
+    }
+
+    /** The frame [reserve] took could not be copied after all. */
+    private fun cancel() {
+        busy.set(false)
+    }
+
+    /** The picture of the frame [reserve] took: read on the reading thread. */
+    private fun deliver(snap: Snapshot) {
+        val opts = options
         worker.execute {
             try {
                 val start = SystemClock.elapsedRealtime()
                 frameSize = "${snap.width}x${snap.height}"
                 val rgba = snap.rgba()
                 last = Triple(rgba, snap.width, snap.height)
-                preview?.let { show -> small(rgba, snap.width, snap.height)?.let(show) }
+                preview?.let { show -> if (opts.threaded) previewLater(rgba, snap.width, snap.height, show) else small(rgba, snap.width, snap.height)?.let { shown++; show(it) } }
                 val wait = core.processFrame(rgba, snap.width, snap.height)
                 lastMs = SystemClock.elapsedRealtime() - start
-                // (a hot phone reads less often: see heatFactor)
-                nextAt = start + (wait.coerceIn(0, 2000) * heatFactor()).coerceAtMost(4000)
+                // (a hot phone reads less often: see heatFactor; the stream's read rate, when set, is the most)
+                nextAt = start + maxOf((wait.coerceIn(0, 2000) * heatFactor()).coerceAtMost(4000), opts.readIntervalMs)
                 read++
             } catch (e: Exception) {
                 Log.w(TAG, "reading failed", e)
@@ -86,7 +121,21 @@ class Reader(private val core: Core) {
                 busy.set(false)
             }
         }
-        return true
+    }
+
+    /** The preview's picture on its own thread; one still being made: this one is skipped (the next reading brings another). */
+    private fun previewLater(rgba: ByteArray, w: Int, h: Int, show: (Bitmap) -> Unit) {
+        if (!previewBusy.compareAndSet(false, true)) return
+        previewWorker.execute {
+            try {
+                small(rgba, w, h)?.let {
+                    shown++
+                    show(it)
+                }
+            } finally {
+                previewBusy.set(false)
+            }
+        }
     }
 
     /**
@@ -118,6 +167,7 @@ class Reader(private val core: Core) {
     fun close() {
         noPicture()
         worker.shutdown()
+        if (options.threaded) previewWorker.shutdown()
     }
 
     companion object {
