@@ -15,6 +15,7 @@ import app.vitranslator.phone.ps.chiaki.Chiaki
 import app.vitranslator.phone.ps.chiaki.DiscoveryHost
 import app.vitranslator.phone.ps.chiaki.DiscoveryService
 import app.vitranslator.phone.ps.chiaki.Regist
+import app.vitranslator.phone.read.StreamOptions
 import org.json.JSONObject
 
 // ------------------------------------------------------------------------------------- Source
@@ -58,7 +59,21 @@ class SourcePanel(h: Host) : Panel(h) {
         val items = Schema.items("streaming")
         if (items.isEmpty()) return
         add(k.h3(T("Streaming")))
-        configItems("streaming")
+        val ps = prefs.console == "ps5"
+        for (i in items) {
+            val key = i.optString("key")
+            // (the resolution stays each console's own "Stream quality", above: the PS5's 720p and the
+            // Xbox's 1080p as before; frame rate, bitrate and codec are the PS5's only)
+            if (key == "stream_resolution") continue
+            if (!ps && key in listOf("stream_fps", "stream_bitrate_kbps", "stream_codec")) continue
+            add(k.item(i, { key2 ->
+                // (the frame rate: this app's 30 until the player chooses, see Prefs.streamFpsChosen)
+                if (key2 == "stream_fps" && !prefs.streamFpsChosen) StreamOptions.PS_DEFAULT_FPS else cfg.value(key2)
+            }) { key2, x ->
+                if (key2 == "stream_fps") prefs.streamFpsChosen = true
+                cfg.put(key2, x)
+            })
+        }
         // (PS5 only: WebRTC makes the Xbox's decoder itself)
         if (prefs.console != "ps5") return
         add(k.check(T("Low-latency decoding"), prefs.streamLowLatency) { prefs.streamLowLatency = it })

@@ -17,7 +17,6 @@ import app.vitranslator.core.xboxMetadata
 import app.vitranslator.core.xboxStereo
 import app.vitranslator.phone.read.Reader
 import app.vitranslator.phone.read.StreamOptions
-import app.vitranslator.phone.read.StreamSdp
 import app.vitranslator.phone.read.StreamStats
 import app.vitranslator.phone.ui.T
 import org.webrtc.DataChannel
@@ -238,7 +237,7 @@ class XboxStream(
         done.await(10, TimeUnit.SECONDS)
         val o = offer ?: throw IOException("WebRTC offer: ${error ?: "no answer"}")
         // (the console's sound in stereo, as the web player asks)
-        val sdp = StreamSdp.videoBitrate(xboxStereo(o.description), options.bitrateKbps)
+        val sdp = xboxStereo(o.description)
         awaitSdp { p.setLocalDescription(it, SessionDescription(SessionDescription.Type.OFFER, sdp)) }
         return sdp
     }

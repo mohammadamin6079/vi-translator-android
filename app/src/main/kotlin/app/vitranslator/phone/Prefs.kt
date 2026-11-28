@@ -63,6 +63,14 @@ class Prefs(ctx: Context) {
         get() = p.getBoolean("stream_low_latency", false)
         set(v) = p.edit().putBoolean("stream_low_latency", v).apply()
 
+    /**
+     * the player chose the stream's frame rate (stream_fps) in this app: until then the PS5 streams at 30,
+     * as before the setting (the core's default, 60, is the desktop's)
+     */
+    var streamFpsChosen: Boolean
+        get() = p.getBoolean("stream_fps_chosen", false)
+        set(v) = p.edit().putBoolean("stream_fps_chosen", v).apply()
+
     /** the capture card's 4K picture (else 1080p, as the desktop's 4K switch) */
     var card4k: Boolean
         get() = p.getBoolean("card_4k", false)

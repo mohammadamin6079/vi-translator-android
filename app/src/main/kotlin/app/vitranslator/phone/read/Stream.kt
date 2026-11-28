@@ -20,7 +20,10 @@ data class StreamOptions(
     val lowLatency: Boolean = false,
     /** PS5: "h264" or "h265" */
     val codec: String = H264,
-    /** PS5: 60 or 30 frames a second, null for this app's own (30) */
+    /**
+     * PS5: 60 or 30 frames a second; null for this app's own 30 (as before the setting), while the player
+     * hasn't chosen one in this app: the core's default, 60, is the desktop's
+     */
     val fps: Int? = null,
     /** the stream's bitrate in kbps (0: the console's default for the resolution) */
     val bitrateKbps: Int = 0,
@@ -42,8 +45,11 @@ data class StreamOptions(
         /** The PS5's frame rate on this phone before the option: 30 (the reading needs no more). */
         const val PS_DEFAULT_FPS = 30
 
-        /** From config.json (the core's), each setting missing or unknown as its default; [lowLatency] is this app's own. */
-        fun from(c: JSONObject, lowLatency: Boolean = false): StreamOptions {
+        /**
+         * From config.json (the core's), each setting missing or unknown as its default; [lowLatency] is this
+         * app's own, and the frame rate counts only once the player chose it here ([fpsChosen]).
+         */
+        fun from(c: JSONObject, lowLatency: Boolean = false, fpsChosen: Boolean = false): StreamOptions {
             fun int(k: String): Int? = if (c.has(k) && !c.isNull(k)) c.optInt(k, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE } else null
             fun bool(k: String) = c.has(k) && !c.isNull(k) && c.optBoolean(k, false)
             return StreamOptions(
@@ -53,7 +59,7 @@ data class StreamOptions(
                 decoder = if (c.optString("stream_decoder") == SOFTWARE) SOFTWARE else HARDWARE,
                 lowLatency = lowLatency,
                 codec = if (c.optString("stream_codec").lowercase(Locale.ROOT) in listOf("h265", "hevc")) H265 else H264,
-                fps = int("stream_fps")?.takeIf { it == 30 || it == 60 },
+                fps = int("stream_fps")?.takeIf { fpsChosen && (it == 30 || it == 60) },
                 bitrateKbps = int("stream_bitrate_kbps")?.coerceIn(0, 100_000) ?: 0,
                 fastRecovery = bool("stream_fast_recovery"),
             )
@@ -94,58 +100,31 @@ class StreamStats {
         last = now
         lastAt = nowMs
         if (prev == null) return ""
-        return format(
-            rate(now[0] - prev[0], dt), rate(now[1] - prev[1], dt), rate(now[2] - prev[2], dt),
-            (now[4] - prev[4]).takeIf { now[5] > prev[5] }?.let { it / 1000.0 / (now[5] - prev[5]) },
-            lost, bad, (now[3] - prev[3]) * 8 / dt, width, height, codec, decoder,
+        val decodeMs = if (now[5] > prev[5]) (now[4] - prev[4]) / 1000.0 / (now[5] - prev[5]) else 0.0
+        val s = app.vitranslator.core.StreamStats(
+            rate(now[0] - prev[0], dt), rate(now[1] - prev[1], dt), rate(now[2] - prev[2], dt), decodeMs,
+            lost.coerceAtLeast(0).toULong(), bad.coerceAtLeast(0).toULong(), (now[3] - prev[3]) * 8.0 / dt,
+            width.coerceAtLeast(0).toUInt(), height.coerceAtLeast(0).toUInt(), codec, decoder,
         )
+        // (the core words it, the same in every app; a build without the core's library: the same words here)
+        return try {
+            app.vitranslator.core.streamStatsLine(s)
+        } catch (e: Throwable) {
+            format(s)
+        }
     }
 
     companion object {
         private fun rate(n: Long, dtMs: Long) = n * 1000.0 / dtMs
 
-        /** "rx 60 · dec 60 · shown 4 fps · 3.1 ms · lost 0/0 · 12.3 Mb/s · 1280x720 H.264 (c2.qti.avc.decoder)" */
-        fun format(rx: Double, dec: Double, shown: Double, decodeMs: Double?, lost: Long, bad: Long, kbps: Long, w: Int, h: Int, codec: String, decoder: String): String {
-            val sb = StringBuilder()
-            sb.append(String.format(Locale.ROOT, "rx %.0f · dec %.0f · shown %.0f fps", rx, dec, shown))
-            if (decodeMs != null) sb.append(String.format(Locale.ROOT, " · %.1f ms", decodeMs))
-            sb.append(" · lost ").append(lost).append('/').append(bad)
-            sb.append(if (kbps >= 1000) String.format(Locale.ROOT, " · %.1f Mb/s", kbps / 1000.0) else " · $kbps kb/s")
-            if (w > 0 && h > 0) sb.append(" · ").append(w).append('x').append(h)
-            if (codec.isNotEmpty()) sb.append(' ').append(codec)
-            if (decoder.isNotEmpty()) sb.append(" (").append(decoder).append(')')
+        /** The core's line (its stream.rs): "60/60/30 fps · decode 4.1 ms · lost 0 · bad 0 · 14800 kbps · 1920×1080 H.264 MediaCodec". */
+        fun format(s: app.vitranslator.core.StreamStats): String {
+            val sb = StringBuilder(String.format(Locale.ROOT, "%.0f/%.0f/%.0f fps · decode %.1f ms · lost %d · bad %d · %.0f kbps",
+                s.fpsReceived, s.fpsDecoded, s.fpsShown, s.decodeMs, s.lost.toLong(), s.bad.toLong(), s.kbps))
+            if (s.width > 0u && s.height > 0u) sb.append(" · ").append(s.width).append('×').append(s.height)
+            for (part in listOf(s.codec, s.decoder)) if (part.isNotEmpty()) sb.append(' ').append(part)
             return sb.toString()
         }
     }
 }
 
-/** The WebRTC offer's changes for the stream's options (the Xbox's). */
-object StreamSdp {
-    /**
-     * The video's most bitrate asked for in the offer (b=AS on its m-section, kbps; 0: the offer as it
-     * is). The console may keep to it or not: the receiver can only ask.
-     */
-    fun videoBitrate(sdp: String, kbps: Int): String {
-        if (kbps <= 0) return sdp
-        val eol = if (sdp.contains("\r\n")) "\r\n" else "\n"
-        val out = StringBuilder()
-        var inVideo = false
-        var added = false
-        for (line in sdp.split(eol)) {
-            if (line.startsWith("m=")) {
-                inVideo = line.startsWith("m=video")
-                added = false
-            } else if (inVideo && line.startsWith("b=AS:")) {
-                continue
-            }
-            out.append(line).append(eol)
-            // (b= comes after the m-section's c= line)
-            if (inVideo && !added && line.startsWith("c=")) {
-                out.append("b=AS:").append(kbps).append(eol)
-                added = true
-            }
-        }
-        // (split leaves an empty last piece after the final line break: not doubled)
-        return out.toString().removeSuffix(eol).let { if (sdp.endsWith(eol)) it else it.removeSuffix(eol) }
-    }
-}
