@@ -4,7 +4,7 @@
 #   docker/build.sh release    ... the release APK (signed when ANDROID_KEYSTORE* are set)
 #   docker/build.sh native     the native libraries only (native/out/jniLibs, also used by
 #                              Android Studio builds on Windows)
-# VIT_CORE_DIR=<the desktop app's repository> also builds the shared core (vi-translator-ffi) and
+# VIT_CORE_DIR=<a vi-translator-client-core checkout> also builds the shared core (vi-translator-ffi) and
 # copies its Kotlin bindings; without it the core's library already in native/out is kept.
 # The Gradle and Cargo caches stay in Docker volumes between runs.
 set -euo pipefail

@@ -1,13 +1,13 @@
-"""Takes what the phone app shares with the desktop app's interface (vi-translator-desktop's ui/):
+"""Takes what the phone app shares with the desktop app's interface (vi-translator-client-core's web/):
 
-  ui/i18n/<code>.js  ->  app/src/main/assets/i18n/<code>.json   the interface's phrases, by their English
-  ui/i18n.js         ->  app/src/main/assets/i18n/languages.json the interface languages (code, name, rtl)
-  ui/fonts/*.ttf     ->  app/src/main/assets/fonts/              the fonts bundled with the app (OFL)
+  web/i18n/<code>.js  ->  app/src/main/assets/i18n/<code>.json   the interface's phrases, by their English
+  web/i18n.js         ->  app/src/main/assets/i18n/languages.json the interface languages (code, name, rtl)
+  web/fonts/*.ttf     ->  app/src/main/assets/fonts/              the fonts bundled with the app (OFL)
 
 so the phone's screens say exactly what the desktop's say, in all its languages, with its fonts.
-Run it from the repository's root after moving native/core.ref to a newer desktop commit:
+Run it from the repository's root after moving native/core.ref to a newer core commit:
 
-  python tools/sync_desktop_ui.py <path to vi-translator-desktop>
+  python tools/sync_desktop_ui.py <path to vi-translator-client-core>
 """
 import json
 import re
@@ -30,8 +30,8 @@ def js_object(text: str) -> dict:
 
 
 def main() -> None:
-    desktop = Path(sys.argv[1]).resolve()
-    ui = desktop / "ui"
+    core = Path(sys.argv[1]).resolve()
+    ui = core / "web"
     out = ASSETS / "i18n"
     out.mkdir(parents=True, exist_ok=True)
     for js in sorted((ui / "i18n").glob("*.js")):
