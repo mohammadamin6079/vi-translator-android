@@ -1,4 +1,4 @@
 # The shared core (vi-translator-ffi) the app is built with: a commit (or branch) of
 # https://github.com/vi-translator/vi-translator-client-core, as the chiaki-ng submodule is pinned.
 # CI checks it out and native/build.sh builds it (VIT_CORE_DIR).
-b1afd20ba79b7227e20e699c9f930258e706ccd6
+f839d5d637b61f838a66505514877f4f2012610f
