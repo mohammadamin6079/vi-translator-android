@@ -15,7 +15,6 @@ import app.vitranslator.phone.ps.chiaki.Chiaki
 import app.vitranslator.phone.ps.chiaki.DiscoveryHost
 import app.vitranslator.phone.ps.chiaki.DiscoveryService
 import app.vitranslator.phone.ps.chiaki.Regist
-import app.vitranslator.phone.read.StreamOptions
 import org.json.JSONObject
 
 // ------------------------------------------------------------------------------------- Source
@@ -51,8 +50,9 @@ class SourcePanel(h: Host) : Panel(h) {
     private fun lp(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(top) }
 
     /**
-     * The Remote Play stream's options: the core's Streaming settings (the stream line, the threaded
-     * copy, the read rate, the decoder, the codec, frame rate and bitrate, fast recovery), then this
+     * The Remote Play stream's options: the core's Streaming settings (the PS5's and the Xbox's resolution,
+     * the same as their "Stream quality" above, the stream line, the threaded copy, the read rate, the
+     * decoder, the codec, frame rate and bitrate, fast recovery), then this
      * app's own low-latency decoding switch (PS5). They take effect when translating starts again.
      */
     private fun streaming(prefs: Prefs) {
@@ -62,16 +62,13 @@ class SourcePanel(h: Host) : Panel(h) {
         val ps = prefs.console == "ps5"
         for (i in items) {
             val key = i.optString("key")
-            // (the resolution stays each console's own "Stream quality", above: the PS5's 720p and the
-            // Xbox's 1080p as before; frame rate, bitrate and codec are the PS5's only)
-            if (key == "stream_resolution") continue
+            // (frame rate, bitrate and codec are the PS5's only)
             if (!ps && key in listOf("stream_fps", "stream_bitrate_kbps", "stream_codec")) continue
-            add(k.item(i, { key2 ->
-                // (the frame rate: this app's 30 until the player chooses, see Prefs.streamFpsChosen)
-                if (key2 == "stream_fps" && !prefs.streamFpsChosen) StreamOptions.PS_DEFAULT_FPS else cfg.value(key2)
-            }) { key2, x ->
-                if (key2 == "stream_fps") prefs.streamFpsChosen = true
+            // (a resolution still 0, not yet given by the app: the schema's phone default)
+            add(k.item(i, { key2 -> cfg.value(key2)?.takeUnless { it == 0 } }) { key2, x ->
                 cfg.put(key2, x)
+                // (the consoles' "Stream quality" above show the same setting)
+                if (key2 == "ps5_resolution" || key2 == "xbox_resolution") refresh()
             })
         }
         // (PS5 only: WebRTC makes the Xbox's decoder itself)

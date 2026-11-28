@@ -155,11 +155,11 @@ class PsStream(
         private const val TAG = "PsStream"
 
         /**
-         * The video profile chiaki asks the PS5 for: the resolution's preset, at the options' frame rate
-         * (this app's 30 when not set), in H.264 or H.265, at the options' bitrate (else the preset's).
+         * The video profile chiaki asks the PS5 for: the resolution's preset, at the options' frame rate,
+         * in H.264 or H.265, at the options' bitrate (else the preset's).
          */
         fun profile(resolution: VideoResolutionPreset, options: StreamOptions): ConnectVideoProfile {
-            val fps = if ((options.fps ?: StreamOptions.PS_DEFAULT_FPS) == 60) VideoFPSPreset.FPS_60 else VideoFPSPreset.FPS_30
+            val fps = if (options.fps == 60) VideoFPSPreset.FPS_60 else VideoFPSPreset.FPS_30
             val p = ConnectVideoProfile.preset(resolution, fps, if (options.h265) Codec.CODEC_H265 else Codec.CODEC_H264)
             return if (options.bitrateKbps > 0) p.copy(bitrate = options.bitrateKbps) else p
         }

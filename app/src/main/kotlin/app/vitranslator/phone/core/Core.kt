@@ -72,6 +72,12 @@ interface Core {
     /** The home-network page with the live translations: {"enabled", "running", "url", "qr" (SVG), "error"}; null when this core has none (yet). */
     fun lanInfo(): String? = null
 
+    /**
+     * The PS5's and the Xbox's stream resolutions this app kept in its own settings, moved into the
+     * core's once (0: none saved, the core's phone defaults). Later calls change nothing.
+     */
+    fun adoptStreamResolutions(ps5: Int, xbox: Int) {}
+
     /** The game page on show now ({"layout", "reason"}), for a view opened after it appeared; null when unknown. */
     fun screenJson(): String? = null
 

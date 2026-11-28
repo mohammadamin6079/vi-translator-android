@@ -143,7 +143,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
                     (0 until (c.optJSONArray("profiles")?.length() ?: 0)).map { c.getJSONArray("profiles").getJSONObject(it) }
                 val game = profile.firstOrNull { it.optString("id") == c.optString("profile") }?.optString("game")?.ifEmpty { null } ?: "gta6"
                 core.prepare(game, c.optString("target_lang").ifEmpty { "ar" })
-                streamOptions = app.vitranslator.phone.read.StreamOptions.from(c, prefs.streamLowLatency, prefs.streamFpsChosen)
+                streamOptions = app.vitranslator.phone.read.StreamOptions.from(c, prefs.streamLowLatency)
                 core.startServer()
             } catch (e: Exception) {
                 Log.e(TAG, "core", e)
@@ -177,7 +177,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
             stopSelf()
             return
         }
-        val res = if (prefs.psResolution == 720) VideoResolutionPreset.RES_720P else VideoResolutionPreset.RES_1080P
+        val res = if (streamOptions.psResolution == 720) VideoResolutionPreset.RES_720P else VideoResolutionPreset.RES_1080P
         stream = PsStream(console, reader, this, File(cacheDir, "chiaki.log").path).also {
             it.start(res, streamOptions)
             App.streamStats = it.stats
@@ -208,8 +208,8 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
             stopSelf()
             return
         }
-        xbox = xboxStream(console, prefs.xboxResolution, reader)
-        watchHome(console, prefs.xboxResolution, reader)
+        xbox = xboxStream(console, streamOptions.xboxResolution, reader)
+        watchHome(console, streamOptions.xboxResolution, reader)
     }
 
     /**

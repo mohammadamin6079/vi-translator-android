@@ -16,7 +16,7 @@ class StreamTest {
         assertFalse(o.stats || o.threaded || o.fastRecovery || o.software || o.h265 || o.lowLatency)
         assertEquals(0L, o.readIntervalMs)
         assertEquals(0, o.bitrateKbps)
-        assertEquals(null, o.fps)
+        assertEquals(30, o.fps)
     }
 
     @Test
@@ -25,7 +25,6 @@ class StreamTest {
             JSONObject("""{"stream_stats":true,"stream_threaded":true,"stream_read_fps":20,"stream_decoder":"software",
                 "stream_codec":"h265","stream_fps":30,"stream_bitrate_kbps":8000,"stream_fast_recovery":true}"""),
             lowLatency = true,
-            fpsChosen = true,
         )
         assertTrue(o.stats && o.threaded && o.fastRecovery && o.software && o.h265 && o.lowLatency)
         assertEquals(50L, o.readIntervalMs)
@@ -33,12 +32,13 @@ class StreamTest {
         assertEquals(8000, o.bitrateKbps)
     }
 
-    /** The core's default frame rate (60, the desktop's) isn't this app's until the player chooses it here: the PS5 stays at 30. */
+    /** The phone's own defaults: the PS5 at 30 fps and 720p, the Xbox at 1080p (a resolution still 0: not given by the app yet). */
     @Test
-    fun theFrameRateCountsOnceChosen() {
-        val c = JSONObject("""{"stream_fps":60}""")
-        assertEquals(null, StreamOptions.from(c).fps)
-        assertEquals(60, StreamOptions.from(c, fpsChosen = true).fps)
+    fun thePhonesDefaults() {
+        val o = StreamOptions.from(JSONObject("""{"stream_fps":0,"ps5_resolution":0,"xbox_resolution":0}"""))
+        assertEquals(listOf(30, 720, 1080), listOf(o.fps, o.psResolution, o.xboxResolution))
+        val p = StreamOptions.from(JSONObject("""{"stream_fps":60,"ps5_resolution":1080,"xbox_resolution":720}"""))
+        assertEquals(listOf(60, 1080, 720), listOf(p.fps, p.psResolution, p.xboxResolution))
     }
 
     @Test
@@ -46,7 +46,7 @@ class StreamTest {
         val o = StreamOptions.from(JSONObject("""{"stream_decoder":"gpu","stream_codec":"av1","stream_fps":45,"stream_bitrate_kbps":-5,"stream_read_fps":null}"""))
         assertEquals(StreamOptions.HARDWARE, o.decoder)
         assertEquals(StreamOptions.H264, o.codec)
-        assertEquals(null, o.fps)
+        assertEquals(30, o.fps)
         assertEquals(0, o.bitrateKbps)
         assertEquals(0, o.readFps)
     }

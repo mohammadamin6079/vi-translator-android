@@ -831,6 +831,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vi_translator_ffi_checksum_func_xbox_stereo(
     ): Int
+    external fun uniffi_vi_translator_ffi_checksum_method_engine_adopt_stream_resolutions(
+    ): Int
     external fun uniffi_vi_translator_ffi_checksum_method_engine_config_json(
     ): Int
     external fun uniffi_vi_translator_ffi_checksum_method_engine_find_tvs(
@@ -980,6 +982,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_vi_translator_ffi_fn_constructor_engine_new(`dataDir`: RustBuffer.ByValue,`dbDir`: RustBuffer.ByValue,`recognizer`: Long,`listener`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_vi_translator_ffi_fn_method_engine_adopt_stream_resolutions(`ptr`: Long,`ps5`: Int,`xbox`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_vi_translator_ffi_fn_method_engine_config_json(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_vi_translator_ffi_fn_method_engine_find_tvs(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1414,6 +1418,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vi_translator_ffi_checksum_func_xbox_stereo() and 0xFFFF) != 26705) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vi_translator_ffi_checksum_method_engine_adopt_stream_resolutions() and 0xFFFF) != 11581) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vi_translator_ffi_checksum_method_engine_config_json() and 0xFFFF) != 56986) {
@@ -2154,6 +2161,14 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 public interface EngineInterface {
     
     /**
+     * Moves the PS5 and Xbox stream resolutions the app kept in its own settings (before they were
+     * shared, config.json's `ps5_resolution` / `xbox_resolution`) in, once: call it after `new`
+     * with the app's saved values (0 when it has none: the app's defaults, 720p for the PS5 and
+     * 1080p for the Xbox on a phone). Later calls change nothing. Saved when anything moved.
+     */
+    fun `adoptStreamResolutions`(`ps5`: kotlin.UInt, `xbox`: kotlin.UInt)
+    
+    /**
      * The settings, as JSON (the desktop's config.json; with its keys and passwords).
      */
     fun `configJson`(): kotlin.String
@@ -2439,6 +2454,27 @@ open class Engine: Disposable, AutoCloseable, EngineInterface
             UniffiLib.uniffi_vi_translator_ffi_fn_clone_engine(handle, status)
         }
     }
+
+    
+    /**
+     * Moves the PS5 and Xbox stream resolutions the app kept in its own settings (before they were
+     * shared, config.json's `ps5_resolution` / `xbox_resolution`) in, once: call it after `new`
+     * with the app's saved values (0 when it has none: the app's defaults, 720p for the PS5 and
+     * 1080p for the Xbox on a phone). Later calls change nothing. Saved when anything moved.
+     */
+    @Throws(CoreException::class)override fun `adoptStreamResolutions`(`ps5`: kotlin.UInt, `xbox`: kotlin.UInt)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_vi_translator_ffi_fn_method_engine_adopt_stream_resolutions(
+        it,
+        
+        FfiConverterUInt.lower(`ps5`),
+        FfiConverterUInt.lower(`xbox`),_status)
+}
+    }
+    
+    
 
     
     /**

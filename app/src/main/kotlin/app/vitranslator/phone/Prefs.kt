@@ -40,15 +40,15 @@ class Prefs(ctx: Context) {
         get() = p.getString("mode", "setup") ?: "setup"
         set(v) = p.edit().putString("mode", v).apply()
 
-    /** the PS5 stream's resolution: 720 (the default) or 1080 */
-    var psResolution: Int
-        get() = p.getInt("ps_resolution", 720)
-        set(v) = p.edit().putInt("ps_resolution", v).apply()
-
-    /** the Xbox stream's resolution: 720 or 1080 (the default; Microsoft picks it by the client's system) */
-    var xboxResolution: Int
-        get() = p.getInt("xbox_resolution", 1080)
-        set(v) = p.edit().putInt("xbox_resolution", v).apply()
+    /**
+     * the PS5's and the Xbox's stream resolutions as this app kept them before the core's settings had
+     * them (ps5_resolution, xbox_resolution in config.json now): 0 when never chosen. Only read, to move
+     * them into the core once (App).
+     */
+    val savedPsResolution: Int
+        get() = p.getInt("ps_resolution", 0)
+    val savedXboxResolution: Int
+        get() = p.getInt("xbox_resolution", 0)
 
     /** the Xbox through Microsoft's web player in the app (the old way: the screen stays on) instead of the app's own stream */
     var xboxWebPlayer: Boolean
@@ -62,14 +62,6 @@ class Prefs(ctx: Context) {
     var streamLowLatency: Boolean
         get() = p.getBoolean("stream_low_latency", false)
         set(v) = p.edit().putBoolean("stream_low_latency", v).apply()
-
-    /**
-     * the player chose the stream's frame rate (stream_fps) in this app: until then the PS5 streams at 30,
-     * as before the setting (the core's default, 60, is the desktop's)
-     */
-    var streamFpsChosen: Boolean
-        get() = p.getBoolean("stream_fps_chosen", false)
-        set(v) = p.edit().putBoolean("stream_fps_chosen", v).apply()
 
     /** the capture card's 4K picture (else 1080p, as the desktop's 4K switch) */
     var card4k: Boolean

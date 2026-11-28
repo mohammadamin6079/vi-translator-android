@@ -7,7 +7,6 @@ import android.text.InputFilter
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
-import app.vitranslator.phone.Prefs
 import app.vitranslator.phone.R
 import app.vitranslator.phone.ps.Ps5
 import app.vitranslator.phone.ps.Psn
@@ -16,6 +15,7 @@ import app.vitranslator.phone.ps.chiaki.Chiaki
 import app.vitranslator.phone.ps.chiaki.DiscoveryHost
 import app.vitranslator.phone.ps.chiaki.DiscoveryService
 import app.vitranslator.phone.ps.chiaki.Regist
+import app.vitranslator.phone.read.StreamOptions
 
 /**
  * Linking a PS5, once, in three steps, each done before the next opens: sign in to PSN with a second
@@ -443,8 +443,10 @@ class Ps5Link(private val h: Host, private val redraw: () -> Unit) {
         )
         card.layoutParams = lp(12)
         into.addView(card)
-        val prefs = Prefs(h.act)
-        into.addView(k.field(T("Stream quality"), k.select(listOf("1080" to "1080p", "720" to "720p"), prefs.psResolution.toString()) { prefs.psResolution = it.toInt() },
+        into.addView(k.field(T("Stream quality"), k.select(listOf("1080" to "1080p", "720" to "720p"), StreamOptions.resolution(h.cfg.c, "ps5_resolution", StreamOptions.PS_DEFAULT_RESOLUTION).toString()) {
+            h.cfg.put("ps5_resolution", it.toInt())
+            redraw()
+        },
             T("1080p reads small text best; 720p for a slower home network.")))
     }
 

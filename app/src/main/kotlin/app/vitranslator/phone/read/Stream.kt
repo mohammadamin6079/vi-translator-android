@@ -20,11 +20,11 @@ data class StreamOptions(
     val lowLatency: Boolean = false,
     /** PS5: "h264" or "h265" */
     val codec: String = H264,
-    /**
-     * PS5: 60 or 30 frames a second; null for this app's own 30 (as before the setting), while the player
-     * hasn't chosen one in this app: the core's default, 60, is the desktop's
-     */
-    val fps: Int? = null,
+    /** PS5: 60 or 30 frames a second (the core's phone default: 30, as before the setting) */
+    val fps: Int = PS_DEFAULT_FPS,
+    /** the streams' heights: the PS5's (720 or 1080) and the Xbox's */
+    val psResolution: Int = PS_DEFAULT_RESOLUTION,
+    val xboxResolution: Int = XBOX_DEFAULT_RESOLUTION,
     /** the stream's bitrate in kbps (0: the console's default for the resolution) */
     val bitrateKbps: Int = 0,
     /** a keyframe asked for at once after lost frames or decode errors */
@@ -42,14 +42,19 @@ data class StreamOptions(
         const val H264 = "h264"
         const val H265 = "h265"
 
-        /** The PS5's frame rate on this phone before the option: 30 (the reading needs no more). */
+        /** This phone's stream before the options (the core's phone defaults too): the PS5 at 30 fps and 720p, the Xbox at 1080p. */
         const val PS_DEFAULT_FPS = 30
+        const val PS_DEFAULT_RESOLUTION = 720
+        const val XBOX_DEFAULT_RESOLUTION = 1080
+
+        /** A stream height from config.json (0, missing or unknown: [def], the core fills it in once the app gave it its own). */
+        fun resolution(c: JSONObject, key: String, def: Int): Int = c.optInt(key, 0).takeIf { it == 720 || it == 1080 } ?: def
 
         /**
          * From config.json (the core's), each setting missing or unknown as its default; [lowLatency] is this
-         * app's own, and the frame rate counts only once the player chose it here ([fpsChosen]).
+         * app's own.
          */
-        fun from(c: JSONObject, lowLatency: Boolean = false, fpsChosen: Boolean = false): StreamOptions {
+        fun from(c: JSONObject, lowLatency: Boolean = false): StreamOptions {
             fun int(k: String): Int? = if (c.has(k) && !c.isNull(k)) c.optInt(k, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE } else null
             fun bool(k: String) = c.has(k) && !c.isNull(k) && c.optBoolean(k, false)
             return StreamOptions(
@@ -59,7 +64,9 @@ data class StreamOptions(
                 decoder = if (c.optString("stream_decoder") == SOFTWARE) SOFTWARE else HARDWARE,
                 lowLatency = lowLatency,
                 codec = if (c.optString("stream_codec").lowercase(Locale.ROOT) in listOf("h265", "hevc")) H265 else H264,
-                fps = int("stream_fps")?.takeIf { fpsChosen && (it == 30 || it == 60) },
+                fps = int("stream_fps")?.takeIf { it == 30 || it == 60 } ?: PS_DEFAULT_FPS,
+                psResolution = resolution(c, "ps5_resolution", PS_DEFAULT_RESOLUTION),
+                xboxResolution = resolution(c, "xbox_resolution", XBOX_DEFAULT_RESOLUTION),
                 bitrateKbps = int("stream_bitrate_kbps")?.coerceIn(0, 100_000) ?: 0,
                 fastRecovery = bool("stream_fast_recovery"),
             )
