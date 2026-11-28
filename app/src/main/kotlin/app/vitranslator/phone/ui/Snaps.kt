@@ -232,7 +232,7 @@ object Snaps {
     fun got(h: Host, snap: JSONObject, open: Boolean = true): String {
         val blocks = snap.optJSONArray("blocks")?.length() ?: 0
         val s = snap.optDouble("ms") / 1000
-        val service = TranslatorPanel.engineName(snap.optString("service"))
+        val service = Schema.engineName(snap.optString("service"))
         val info = when {
             snap.optString("translated_image").isNotEmpty() -> T("Translated by {service} in {s} s", "service" to service, "s" to String.format(java.util.Locale.ROOT, "%.1f", s))
             blocks > 0 -> T("{n} text block(s) translated by {service} in {s} s", "n" to blocks, "service" to service, "s" to String.format(java.util.Locale.ROOT, "%.1f", s))

@@ -104,17 +104,18 @@ class Cfg(private val core: Core) {
     /** How an area's translation comes on screen (the core's AreaFx; the desktop's AS.fxOf), kept by area id
      *  for every profile, built-in ones too. */
     fun fxOf(id: String): JSONObject {
-        // (as they apply — the core's fx_view: the player's own, else the game's default from the server; the
-        // fade-in off unless one sets it — then the player's own, changed here since)
-        val f = JSONObject().put("cover_min", true).put("cover_early", true).put("fade_ms", 0)
+        // the defaults (the core's settings schema: some on for the game's own areas), then as they apply — the
+        // core's fx_view: the player's own, else the game's default from the server — then the player's own,
+        // changed here since
+        val f = JSONObject()
+        for (i in Schema.items("fx")) {
+            val on = i.optJSONArray("default_on")?.let { a -> (0 until a.length()).any { a.optString(it) == id } } == true
+            f.put(i.optString("key"), if (on) true else i.opt("default") ?: JSONObject.NULL)
+        }
         for (src in listOf(c.optJSONObject("fx_view"), c.optJSONObject("area_fx"))) {
             src?.optJSONObject(id)?.let { o -> o.keys().forEach { if (!o.isNull(it)) f.put(it, o.get(it)) } }
         }
         f.put("fade_ms", f.optInt("fade_ms", 0).coerceIn(0, 2000))
-        if (f.opt("stack_up") !is Boolean) f.put("stack_up", id == "subtitles")
-        if (f.opt("ride") !is Boolean) f.put("ride", id == "subtitles" || id == "instructions")
-        if (f.opt("accent") !is Boolean) f.put("accent", id == "instructions")
-        if (f.opt("reviewed_only") !is Boolean) f.put("reviewed_only", id == "instructions")
         return f
     }
 
