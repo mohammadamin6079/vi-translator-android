@@ -76,7 +76,7 @@ jobs:
 
       - uses: actions/checkout@v5
         with:
-          repository: vi-translator/vi-translator-desktop
+          repository: vi-translator/vi-translator-client-core
           ref: ${{ steps.core.outputs.ref }}
           path: core-src
 
