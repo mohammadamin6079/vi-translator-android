@@ -212,7 +212,7 @@ class PlayPanel(h: Host) : Panel(h) {
         }
         glance.addView(glanceCard(R.drawable.ic_source, T("Picture source"), source, sourceNote) { h.go("source") })
         val lang = langs.firstOrNull { it.code == cfg.str("target_lang", "ar") }
-        val engine = TranslatorPanel.engineName(cfg.str("engine", "local"))
+        val engine = Schema.engineName(cfg.str("engine", "local"))
         glance.addView(glanceCard(R.drawable.ic_translator, T("Language"), lang?.name ?: cfg.str("target_lang"), engine) { h.go("translator") })
         val areas = cfg.areas()
         val names = (0 until areas.length()).map { areas.getJSONObject(it) }.filter { it.optBoolean("enabled", true) }.joinToString(", ") { it.optString("name") }

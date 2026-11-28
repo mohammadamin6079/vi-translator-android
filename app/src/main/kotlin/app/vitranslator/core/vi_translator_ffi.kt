@@ -793,6 +793,16 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vi_translator_ffi_checksum_func_psn_refusal_in(
     ): Int
+    external fun uniffi_vi_translator_ffi_checksum_func_settings_schema(
+    ): Int
+    external fun uniffi_vi_translator_ffi_checksum_func_ui_font(
+    ): Int
+    external fun uniffi_vi_translator_ffi_checksum_func_ui_font_files(
+    ): Int
+    external fun uniffi_vi_translator_ffi_checksum_func_ui_languages(
+    ): Int
+    external fun uniffi_vi_translator_ffi_checksum_func_ui_phrases(
+    ): Int
     external fun uniffi_vi_translator_ffi_checksum_func_xbox_authorization_request(
     ): Int
     external fun uniffi_vi_translator_ffi_checksum_func_xbox_client_metadata(
@@ -1092,6 +1102,16 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_vi_translator_ffi_fn_func_psn_refusal_in(`address`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_vi_translator_ffi_fn_func_settings_schema(`platform`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vi_translator_ffi_fn_func_ui_font(`file`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vi_translator_ffi_fn_func_ui_font_files(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vi_translator_ffi_fn_func_ui_languages(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vi_translator_ffi_fn_func_ui_phrases(`lang`: RustBuffer.ByValue,`platform`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_vi_translator_ffi_fn_func_xbox_authorization_request(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_vi_translator_ffi_fn_func_xbox_client_metadata(`seq`: Int,`ms`: Double,uniffi_out_err: UniffiRustCallStatus, 
@@ -1277,6 +1297,21 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vi_translator_ffi_checksum_func_psn_refusal_in() and 0xFFFF) != 4647) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vi_translator_ffi_checksum_func_settings_schema() and 0xFFFF) != 29693) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vi_translator_ffi_checksum_func_ui_font() and 0xFFFF) != 8634) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vi_translator_ffi_checksum_func_ui_font_files() and 0xFFFF) != 1769) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vi_translator_ffi_checksum_func_ui_languages() and 0xFFFF) != 21782) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vi_translator_ffi_checksum_func_ui_phrases() and 0xFFFF) != 56010) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vi_translator_ffi_checksum_func_xbox_authorization_request() and 0xFFFF) != 41989) {
@@ -5417,6 +5452,55 @@ public object FfiConverterTypeTvInfo: FfiConverterRustBuffer<TvInfo> {
 
 
 /**
+ * An interface language (the app's own words, not the game's: see `languages`).
+ */
+data class UiLanguage (
+    var `code`: kotlin.String
+    , 
+    /**
+     * its own name ("العربية")
+     */
+    var `name`: kotlin.String
+    , 
+    var `rtl`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeUiLanguage: FfiConverterRustBuffer<UiLanguage> {
+    override fun read(buf: ByteBuffer): UiLanguage {
+        return UiLanguage(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: UiLanguage) = (
+            FfiConverterString.allocationSize(value.`code`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterBoolean.allocationSize(value.`rtl`)
+    )
+
+    override fun write(value: UiLanguage, buf: ByteBuffer) {
+            FfiConverterString.write(value.`code`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterBoolean.write(value.`rtl`, buf)
+    }
+}
+
+
+
+/**
  * A network candidate: its line ("candidate:…"), mid and m-line index.
  */
 data class XboxCandidate (
@@ -6365,6 +6449,38 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
 /**
  * @suppress
  */
+public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteArray?> {
+    override fun read(buf: ByteBuffer): kotlin.ByteArray? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterByteArray.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.ByteArray?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterByteArray.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.ByteArray?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypePsLinkedConsole: FfiConverterRustBuffer<PsLinkedConsole?> {
     override fun read(buf: ByteBuffer): PsLinkedConsole? {
         if (buf.get().toInt() == 0) {
@@ -6677,6 +6793,34 @@ public object FfiConverterSequenceTypeTvInfo: FfiConverterRustBuffer<List<TvInfo
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeUiLanguage: FfiConverterRustBuffer<List<UiLanguage>> {
+    override fun read(buf: ByteBuffer): List<UiLanguage> {
+        val len = buf.getInt()
+        return List<UiLanguage>(len) {
+            FfiConverterTypeUiLanguage.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<UiLanguage>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeUiLanguage.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<UiLanguage>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeUiLanguage.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeXboxCandidate: FfiConverterRustBuffer<List<XboxCandidate>> {
     override fun read(buf: ByteBuffer): List<XboxCandidate> {
         val len = buf.getInt()
@@ -6916,6 +7060,80 @@ public object FfiConverterSequenceTypeXboxConsoleInfo: FfiConverterRustBuffer<Li
     
         
         FfiConverterString.lower(`address`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The settings menus, described for one app ("android", "ios", "desktop"): JSON, see the core's
+         * settings_schema.rs. The apps draw their settings screens from it.
+         */ fun `settingsSchema`(`platform`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vi_translator_ffi_fn_func_settings_schema(
+    
+        
+        FfiConverterString.lower(`platform`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A bundled font file's bytes (one of `ui_font_files`), None for any other name.
+         */ fun `uiFont`(`file`: kotlin.String): kotlin.ByteArray? {
+            return FfiConverterOptionalByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vi_translator_ffi_fn_func_ui_font(
+    
+        
+        FfiConverterString.lower(`file`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The fonts bundled with the core, by file name ("Tajawal-Regular.ttf" …): what the app draws its
+         * Arabic and its font previews with (`ui_font`), without copies of its own.
+         */ fun `uiFontFiles`(): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vi_translator_ffi_fn_func_ui_font_files(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * The interface languages, English first (the desktop's list).
+         */ fun `uiLanguages`(): List<UiLanguage> {
+            return FfiConverterSequenceTypeUiLanguage.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vi_translator_ffi_fn_func_ui_languages(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * The interface's phrases in a language, as a JSON object keyed by the English phrase:
+         * `{"Live translations": "الترجمات المباشرة", …}`. `platform`: "android" or "ios" (the desktop's
+         * phrases, the phone apps' and the app's own), "desktop" (the desktop's alone). `{}` for English;
+         * a phrase it doesn't have stays English.
+         */ fun `uiPhrases`(`lang`: kotlin.String, `platform`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vi_translator_ffi_fn_func_ui_phrases(
+    
+        
+        FfiConverterString.lower(`lang`),
+        FfiConverterString.lower(`platform`),_status)
 }
     )
     }

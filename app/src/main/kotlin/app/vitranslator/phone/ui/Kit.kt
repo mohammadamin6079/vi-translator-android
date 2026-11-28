@@ -76,7 +76,7 @@ class Kit(val ctx: Context, val dark: Boolean) {
 
     fun font(file: String): Typeface = cache.getOrPut(file) {
         try {
-            Typeface.createFromAsset(ctx.assets, "fonts/$file")
+            Kit.fontFile(ctx, file)?.let { Typeface.createFromFile(it) } ?: Typeface.DEFAULT
         } catch (e: RuntimeException) {
             Typeface.DEFAULT
         }
@@ -430,6 +430,28 @@ class Kit(val ctx: Context, val dark: Boolean) {
     }
 
     companion object {
+        /**
+         * A font bundled with the shared core (uiFont: the TV page's fonts, SIL Open Font License), as a
+         * file in the app's cache that Typeface can open; written once per core version. Null in a build
+         * without the core's library (the system's font is used).
+         */
+        fun fontFile(ctx: Context, file: String): java.io.File? = synchronized(this) {
+            try {
+                val f = java.io.File(ctx.cacheDir, "fonts/" + app.vitranslator.core.coreVersion() + "/" + file)
+                if (!f.exists()) {
+                    val bytes = app.vitranslator.core.uiFont(file) ?: return null
+                    f.parentFile?.mkdirs()
+                    // (whole or not at all: another screen may open it at once)
+                    val tmp = java.io.File(f.path + ".tmp")
+                    tmp.writeBytes(bytes)
+                    tmp.renameTo(f)
+                }
+                f
+            } catch (e: Throwable) {
+                null
+            }
+        }
+
         /** an option that is a heading in a select's list */
         const val GROUP = "\u0000group:"
 

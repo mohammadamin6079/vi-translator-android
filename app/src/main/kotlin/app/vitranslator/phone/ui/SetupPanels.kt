@@ -124,30 +124,24 @@ class SourcePanel(h: Host) : Panel(h) {
         ps5.result(requestCode, resultCode, data)
     }
 
-    /** The desktop's Timing form: what is read how often, and how long text must settle. */
+    /** The desktop's Timing form (the core's settings schema): what is read how often, and how long text must settle. */
     private fun timing() {
-        val fields = listOf(
-            listOf("capture_fps", "Frames captured for reading text (per second)", 1, 30, 1, "Full-size frames used for reading text, game pages and saved frames. Also how often the pause menu checks whether its text changed. 12 is plenty; more costs CPU, especially at 4K. From OBS, about 12 is the most it can deliver."),
-            listOf("interval_ms", "How often areas are read (ms)", 100, 1000, 50, "Lower = faster reaction, more CPU."),
-            listOf("stable_ms", "Wait for text to settle before translating (ms)", 0, 1500, 50, "Avoids translating half-faded lines."),
-            listOf("clear_after_ms", "Treat the English as gone after (ms)", 200, 3000, 100, "Ignores short OCR blinks. The translation then stays as long as the English was on screen, and switches to the next line as soon as it is ready."),
-        )
-        // the last three: the game profile's timing unless the player chose their own (as the desktop)
-        val timed = listOf("interval_ms", "stable_ms", "clear_after_ms")
+        val items = Schema.items("timing")
+        // the timed ones: the game profile's timing unless the player chose their own (as the desktop)
+        val timed = items.filter { it.optBoolean("timed") }.map { it.optString("key") }
         val game = cfg.activeProfile()?.optJSONObject("timing") ?: JSONObject()
         val gameHas = timed.any { game.optDouble(it, 0.0) > 0 }
         fun inUse(key: String) = if (cfg.bool("timing_custom") || game.optDouble(key, 0.0) <= 0) cfg.num(key) else game.optDouble(key)
-        for (f in fields) {
-            val key = f[0] as String
-            val v = if (key in timed) inUse(key) else cfg.num(key, 12.0)
-            add(k.field(T(f[1] as String), k.slider((f[2] as Int).toFloat(), (f[3] as Int).toFloat(), (f[4] as Int).toFloat(), v.toFloat(), { it.toInt().toString() }) { x ->
+        for (i in items) {
+            val key = i.optString("key")
+            add(k.item(i, { if (key in timed) inUse(key) else cfg.value(key) }) { _, x ->
                 if (key in timed && !cfg.bool("timing_custom")) {
                     for (t in timed) cfg.c.put(t, inUse(t))
                     cfg.put("timing_custom", true)
                     timed.forEach { cfg.touched(it) }
                 }
-                cfg.put(key, x.toInt())
-            }, T(f[5] as String)))
+                cfg.put(key, x)
+            })
         }
         if (gameHas && cfg.bool("timing_custom")) {
             add(k.button(T("Use the game's timing")) {
@@ -195,21 +189,21 @@ class ShowPanel(h: Host) : Panel(h) {
         listTvs()
 
         add(k.h3(T("Live translations on other devices")))
-        add(k.check(T("Share on my home network"), cfg.bool("lan_page")) {
-            cfg.put("lan_page", it)
-            updateLan()
-        })
+        Schema.item("sharing", "lan_page")?.let { i ->
+            add(k.item(i, { cfg.value(it) }) { key, on ->
+                cfg.put(key, on)
+                updateLan()
+            })
+        }
         add(lanInfo.apply { layoutParams = lp(4) })
         (qr.parent as? android.view.ViewGroup)?.removeView(qr)
         add(qr)
-        add(k.check(T("Allow changes from that page"), cfg.bool("lan_control")) { cfg.put("lan_control", it) })
-        add(k.muted(T("Lets the page switch the overlays and the live translations, and show or hide read areas and game pages."), small = true))
+        Schema.item("sharing", "lan_control")?.let { i -> add(k.item(i, { cfg.value(it) }) { key, on -> cfg.put(key, on) }) }
         updateLan()
 
         add(k.h3(T("Preview")))
-        val corners = listOf("top-left" to T("Top left"), "top-right" to T("Top right"), "bottom-left" to T("Bottom left"), "bottom-right" to T("Bottom right"))
-        add(k.check(T("Show frames per second (fps) on the preview"), cfg.bool("fps_badge")) { cfg.put("fps_badge", it) })
-        add(k.field(T("Where it shows"), k.select(corners, cfg.str("fps_corner", "top-right")) { cfg.put("fps_corner", it) }))
+        // (the corner can be chosen while the badge is on)
+        configItems("preview") { if (it == "fps_badge") refresh() }
     }
 
     private fun lp(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(top) }
@@ -408,43 +402,26 @@ class SnapshotPanel(h: Host) : Panel(h) {
     }
 
     private fun form() {
-        val live = TranslatorPanel.ENGINES.firstOrNull { it[0] == cfg.str("engine") }
-        val opts = mutableListOf("" to T("Same as live translations ({name})", "name" to (live?.let { T(it[1]) } ?: cfg.str("engine"))))
-        for (e in TranslatorPanel.ENGINES) {
-            if (e[0] == "local") continue
-            opts += e[0] to if (e[0] == "claude" || e[0] == "openai") T("{name} — reads the picture", "name" to T(e[1])) else T(e[1])
+        // the services: the live translations' own, the translation services (Claude and ChatGPT read the
+        // picture itself), and the image services (the core's settings schema)
+        val opts = mutableListOf("" to T("Same as live translations ({name})", "name" to Schema.engineName(cfg.str("engine"))))
+        val reads = Schema.strings("snap_reads_picture")
+        for (e in Schema.list("engines")) {
+            val id = e.optString("id")
+            if (id == "local") continue
+            opts += id to if (id in reads) T("{name} — reads the picture", "name" to T(e.optString("name"))) else T(e.optString("name"))
         }
-        opts += "gemini-image" to T("Gemini (Nano Banana) — redraws the picture in the language")
-        opts += "azure-image" to T("Azure image translation — picture in, picture out")
+        for (e in Schema.list("snap_services")) opts += e.optString("id") to T(e.optString("name"))
         val svc = cfg.str("snap_service")
         val used = svc.ifEmpty { cfg.str("engine") }
-        val help = when (used) {
-            "gemini-image" -> T("Google's image model redraws the whole picture with its text in the language: the most natural look. It can change small details (an icon, a number, a car), takes 10–30 s and Google bills about $0.03–0.13 per picture. Needs a Gemini API key from Google AI Studio.")
-            "azure-image" -> T("Azure redraws the picture with the translation. Needs an Azure Translator resource with its own endpoint (https://<name>.cognitiveservices.azure.com) and its key. Billed by Azure per picture.")
-            "claude", "openai" -> T("The picture and the text the app found go to the model in one request: it fixes misread words and translates with the whole screen as context. Uses the key and model from the Translator tab.")
-            else -> T("Each piece of text is translated on its own, the translation memory first, so the game's words match the subtitles.")
-        }
+        val notes = Schema.obj("snap_help")
+        val help = notes.optString(used).ifEmpty { notes.optString("") }.takeIf { it.isNotEmpty() }?.let { T(it) }
         add(k.field(T("Service"), k.select(opts, svc) {
             cfg.put("snap_service", it)
             refresh()
         }, help))
-        if (used == "azure-image") {
-            add(k.field(T("Azure endpoint"), k.input(cfg.str("snap_azure_endpoint"), "https://<name>.cognitiveservices.azure.com", ltr = true) { cfg.put("snap_azure_endpoint", it.trim()) }))
-            add(k.field(T("Azure key"), k.input(cfg.str("snap_azure_key"), password = true, ltr = true) { cfg.put("snap_azure_key", it.trim()) }))
-        }
-        if (used == "gemini-image") {
-            add(k.field(T("Gemini API key"), k.input(cfg.str("snap_gemini_key"), password = true, ltr = true) { cfg.put("snap_gemini_key", it.trim()) }))
-            val models = listOf(
-                "gemini-nano-banana-2.1" to T("Nano Banana 2.1 — recommended, about $0.05 a picture"),
-                "gemini-3-pro-image" to T("Nano Banana Pro — best text, about $0.13 a picture"),
-                "gemini-3.1-flash-lite-image" to T("Nano Banana 2 Lite — fastest, about $0.03 a picture"),
-            )
-            add(k.field(T("Model"), k.select(models, cfg.str("snap_gemini_model", models[0].first)) { cfg.put("snap_gemini_model", it) }))
-        }
-        add(k.field(T("Behind the translation"), k.select(listOf("blur" to T("The picture, blurred"), "solid" to T("A solid color")), if (cfg.str("snap_style") == "solid") "solid" else "blur") { cfg.put("snap_style", it) }))
-        add(k.check(T("Keep every snapshot in the phone's Pictures, in VI Translator"), cfg.bool("snap_save", true)) { cfg.put("snap_save", it) })
-        add(k.check(T("Allow snapshots from the home-network page"), cfg.bool("snap_lan", true)) { cfg.put("snap_lan", it) })
-        add(k.muted(T("Phones and tablets showing the live translations get a snapshot button too."), small = true))
+        // its key and model, where the picture goes, the home-network page's snapshots
+        configItems("snapshot")
         add(k.muted(T("Text a game page marks as private (other players' names) is never read or sent: it's covered in the picture."), small = true).apply { setPadding(0, k.dp(10), 0, 0) })
     }
 }
@@ -486,11 +463,13 @@ class TranslatorPanel(h: Host) : Panel(h) {
 
         add(k.h3(T("Translation service")))
         val engine = cfg.str("engine", "local")
-        for (e in ENGINES) {
-            val on = engine == e[0]
-            val name = if (e[0] == "local") T("Translation memory only") else T(e[1])
-            val badge = if (e[0] == "local") T("Free") else T(e[2])
-            val about = if (e[0] == "local") T("Only lines the translation memory and the reviewed translations know are shown. No account needed.") else T(e[3])
+        // (the core's list: on a phone, "local" is the translation memory only)
+        for (e in Schema.list("engines")) {
+            val id = e.optString("id")
+            val on = engine == id
+            val name = T(e.optString("name"))
+            val badge = T(e.optString("badge"))
+            val about = T(e.optString("about"))
             add(k.column(
                 k.row(k.grow(k.text(name, k.base, k.text, k.bold)), k.badge(badge, on)),
                 k.muted(about, small = true).apply { setPadding(0, k.dp(4), 0, 0) },
@@ -499,21 +478,13 @@ class TranslatorPanel(h: Host) : Panel(h) {
                 setPadding(k.dp(14), k.dp(10), k.dp(14), k.dp(10))
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) }
                 setOnClickListener {
-                    cfg.put("engine", e[0])
+                    cfg.put("engine", id)
                     refresh()
                 }
             })
         }
-        // the service's fields (the Arabic variety only for Arabic)
-        for (f in FIELDS[engine] ?: emptyList()) {
-            if (f.key == "dialect" && cfg.str("target_lang", "ar") != "ar") continue
-            val input = if (f.options != null) {
-                k.select(f.options.map { it.first to T(it.second) }, cfg.str(f.key, f.options[0].first)) { cfg.put(f.key, it) }
-            } else {
-                k.input(cfg.str(f.key), password = f.password, ltr = true) { cfg.put(f.key, it.trim()) }
-            }
-            add(k.field(T(f.label), input, f.help?.let { T(it) }))
-        }
+        // the service's fields (the core's settings schema: the Arabic variety only for Arabic)
+        configItems("engine_fields")
         add(k.muted(T("Keys are saved only on this phone, in the app's settings."), small = true).apply { setPadding(0, k.dp(10), 0, 0) })
 
         add(k.h3(T("Translation memory")))
@@ -569,42 +540,5 @@ class TranslatorPanel(h: Host) : Panel(h) {
             lines += T("Running for {m} min", "m" to p.optInt("minutes"))
         }
         return lines.joinToString("\n")
-    }
-
-    data class Field(val key: String, val label: String, val password: Boolean = false, val help: String? = null, val options: List<Pair<String, String>>? = null)
-
-    companion object {
-        /** the desktop's ENGINES: id, name, badge, description */
-        val ENGINES = listOf(
-            listOf("local", "Local (offline)", "Free", "Runs on this PC. No account or internet after a one-time ~110 MB download per language. Basic, literal quality. Not every language has one."),
-            listOf("deepl", "DeepL", "Free tier", "Very good quality. The free API plan includes 500,000 characters a month."),
-            listOf("azure", "Microsoft Azure Translator", "Free tier", "Good quality. The free tier includes 2 million characters a month."),
-            listOf("google", "Google Cloud Translation", "Free tier", "Good quality. Around 500,000 free characters a month."),
-            listOf("libre", "LibreTranslate", "Free / self-hosted", "Open source. Use your own server or a hosted one."),
-            listOf("claude", "Claude (Anthropic)", "≈ $1 per game", "Best with slang, jokes and context. Can use a dialect. Paid per use."),
-            listOf("openai", "ChatGPT (OpenAI)", "≈ $1 per game", "Natural translations with context, like Claude. Can use a dialect. Paid per use."),
-        )
-
-        private val DIALECTS = listOf("msa" to "Modern Standard (الفصحى)", "egyptian" to "Egyptian (مصري)", "gulf" to "Gulf (خليجي)", "levantine" to "Levantine (شامي)")
-
-        /** the desktop's ENGINE_FIELDS */
-        val FIELDS = mapOf(
-            "deepl" to listOf(Field("deepl_key", "DeepL API key", true, "Free keys end in :fx")),
-            "azure" to listOf(Field("azure_key", "Azure Translator key", true), Field("azure_region", "Region (e.g. westeurope)", help = "Leave empty for a global resource")),
-            "google" to listOf(Field("google_key", "Google Cloud API key", true)),
-            "libre" to listOf(Field("libre_url", "Server URL"), Field("libre_key", "API key (if the server needs one)", true)),
-            "claude" to listOf(
-                Field("claude_key", "Anthropic API key", true),
-                Field("claude_model", "Model", options = listOf("claude-haiku-5-5" to "Claude Haiku 5.5 — cheapest, fast", "claude-sonnet-5-5" to "Claude Sonnet 5.5 — better", "claude-opus-5-5" to "Claude Opus 5.5 — best, ~40× Haiku's price")),
-                Field("dialect", "Arabic variety", options = DIALECTS),
-            ),
-            "openai" to listOf(
-                Field("openai_key", "OpenAI API key", true),
-                Field("openai_model", "Model", options = listOf("gpt-6-luna" to "GPT-6 Luna — cheapest, fast", "gpt-6.1-terra" to "GPT-6.1 Terra — better", "gpt-6.2-sol" to "GPT-6.2 Sol — best, ~20× Luna's price")),
-                Field("dialect", "Arabic variety", options = DIALECTS),
-            ),
-        )
-
-        fun engineName(id: String) = if (id == "local") T("Translation memory only") else ENGINES.firstOrNull { it[0] == id }?.let { T(it[1]) } ?: id
     }
 }
