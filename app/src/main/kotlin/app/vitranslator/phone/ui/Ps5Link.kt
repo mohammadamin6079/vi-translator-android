@@ -277,7 +277,7 @@ class Ps5Link(private val h: Host, private val redraw: () -> Unit) {
             k.muted(T("2. It ends on a page whose address starts with https://remoteplay.dl.playstation.net (the page itself may be blank). Copy that address and paste it here:"), small = true).apply { setPadding(0, k.dp(12), 0, k.dp(6)) },
             e, msg, k.gap(10),
             k.button(T("Get the account ID"), primary = true) {
-                val code = Regex("[?&]code=([^&#\\s]+)").find(e.text.toString().trim())?.groupValues?.get(1)
+                val code = app.vitranslator.core.psnCodeIn(e.text.toString())
                 if (code == null) {
                     msg.text = T("That address has no sign-in code: copy the whole address of the page you ended on.")
                     return@button
@@ -285,7 +285,7 @@ class Ps5Link(private val h: Host, private val redraw: () -> Unit) {
                 msg.text = T("Getting the account ID…")
                 h.io {
                     val r = try {
-                        Psn.accountId(android.net.Uri.decode(code)) to null
+                        Psn.accountId(code) to null
                     } catch (ex: Exception) {
                         null to (ex.message ?: ex.toString())
                     }

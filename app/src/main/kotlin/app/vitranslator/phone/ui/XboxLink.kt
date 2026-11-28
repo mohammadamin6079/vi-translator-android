@@ -7,12 +7,12 @@ import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
+import app.vitranslator.core.XboxException
 import app.vitranslator.phone.Prefs
 import app.vitranslator.phone.R
 import app.vitranslator.phone.xbox.XboxActivity
 import app.vitranslator.phone.xbox.XboxAuth
 import app.vitranslator.phone.xbox.XboxConsole
-import app.vitranslator.phone.xbox.XboxHome
 
 /**
  * Setup's Xbox: sign in to Microsoft with a code (typed at microsoft.com/link on any device: no
@@ -238,7 +238,7 @@ class XboxLink(private val h: Host, private val redraw: () -> Unit) {
         redraw()
         h.io {
             val result = try {
-                Result.success(XboxHome(XboxAuth.streaming(h.act), 1080).consoles())
+                Result.success(XboxAuth.account(h.act).consoles().map { XboxConsole.of(it) })
             } catch (e: Exception) {
                 Result.failure(e)
             }
@@ -252,7 +252,15 @@ class XboxLink(private val h: Host, private val redraw: () -> Unit) {
                         choosing = false
                     }
                 }.onFailure { e ->
-                    listError = if (e is XboxAuth.SignedOut) T("Signed out of Microsoft. Sign in again.") else T("Couldn't get your consoles: {error}", "error" to (e.message ?: e.toString()))
+                    listError = when (e) {
+                        is XboxException.SignedOut -> {
+                            // (Microsoft no longer takes the saved sign-in: it's forgotten)
+                            XboxAuth.signOut(h.act)
+                            T("Signed out of Microsoft. Sign in again.")
+                        }
+                        is XboxException.Failed -> T("Couldn't get your consoles: {error}", "error" to e.reason)
+                        else -> T("Couldn't get your consoles: {error}", "error" to (e.message ?: e.toString()))
+                    }
                 }
                 redraw()
             }

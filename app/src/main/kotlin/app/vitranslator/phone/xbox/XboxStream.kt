@@ -2,9 +2,21 @@ package app.vitranslator.phone.xbox
 
 import android.content.Context
 import android.util.Log
+import app.vitranslator.core.XboxCandidate
+import app.vitranslator.core.XboxException
+import app.vitranslator.core.XboxRefusal
+import app.vitranslator.core.XboxSession
+import app.vitranslator.core.xboxAuthorizationRequest
+import app.vitranslator.core.xboxClientMetadata
+import app.vitranslator.core.xboxGamepadChanged
+import app.vitranslator.core.xboxGreetings
+import app.vitranslator.core.xboxHandshake
+import app.vitranslator.core.xboxIsHandshakeAck
+import app.vitranslator.core.xboxKeyframeRequest
+import app.vitranslator.core.xboxMetadata
+import app.vitranslator.core.xboxStereo
 import app.vitranslator.phone.read.Reader
 import app.vitranslator.phone.ui.T
-import org.json.JSONObject
 import org.webrtc.DataChannel
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
@@ -23,7 +35,7 @@ import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
 import java.io.IOException
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
+import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -39,7 +51,9 @@ import java.util.concurrent.TimeUnit
  * The steps are those of xbox.com's player (see the open-source XStreaming and Greenlight): start
  * the session, wait for the console, swap the WebRTC offer and answer and the network candidates
  * through the servers, then the data channels' greetings (message, control, input) and a
- * keep-alive.
+ * keep-alive. All of it but the peer is the shared core's (`XboxSession` and the channels'
+ * messages, as the desktop's player has them); the peer is the system's libwebrtc, whose hardware
+ * decoder gives the reader its frames.
  */
 class XboxStream(
     private val ctx: Context,
@@ -61,7 +75,8 @@ class XboxStream(
 
     @Volatile
     private var streaming = false
-    private var home: XboxHome? = null
+    @Volatile
+    private var session: XboxSession? = null
     private var egl: EglBase? = null
     private var adm: JavaAudioDeviceModule? = null
     private var factory: PeerConnectionFactory? = null
@@ -95,6 +110,8 @@ class XboxStream(
     fun stop() {
         if (stopped) return
         stopped = true
+        // (a session still getting ready gives up at once: its wait is on the worker)
+        session?.let { s -> Thread({ s.stop() }, "xbox-stop").start() }
         worker.execute { close() }
         worker.shutdown()
     }
@@ -102,95 +119,50 @@ class XboxStream(
     // ---- the session
 
     private fun connect() {
-        val login = XboxAuth.streaming(ctx)
-        val h = XboxHome(login, resolution)
-        home = h
-        // the console's state now (and the region that has it): asleep, it's woken first
-        val now = h.consoles().firstOrNull { it.serverId == console.serverId }
-            ?: throw IOException(T("This Xbox isn't on your Microsoft account's list any more. Choose it again in Setup."))
-        if (now.asleep) wake(h)
+        val tz = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000
+        val s = XboxSession(XboxAuth.account(ctx), console.serverId, resolution.toUInt(), tz)
+        session = s
         if (stopped) return
-
-        h.play(console.serverId)
-        waitReady(h)
+        // the session, the console woken if it sleeps, and its sign-in: until it's ready for the peer
+        val keepAlive = s.prepare().toLong()
         if (stopped) return
-        val keepAlive = h.keepAliveSeconds()
 
         val offer = makePeer()
-        val answer = h.exchangeSdp(offer)
+        val answer = s.exchangeSdp(offer)
         awaitSdp { pc!!.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, answer)) }
         // (this phone's candidates: all of them, gathered within 5 s)
         gathered.await(5, TimeUnit.SECONDS)
-        val mine = synchronized(localCandidates) { localCandidates.toList() }
-            .filterNot { it.sdp.contains("UDP", true) && it.sdp.contains("tcptype") }
-            .map { Triple(it.sdp.removePrefix("a="), it.sdpMid ?: "0", it.sdpMLineIndex) }
-        val theirs = XboxHome.withTeredo(h.exchangeIce(mine))
-        for ((cand, mid, index) in theirs) {
-            if (cand.isBlank() || cand.contains("end-of-candidates")) continue
-            if (cand.contains("UDP", true) && cand.contains("tcptype")) continue
-            pc?.addIceCandidate(IceCandidate(mid, index, cand.removePrefix("a=")))
-        }
+        val mine = synchronized(localCandidates) { localCandidates.toList() }.map { XboxCandidate(it.sdp, it.sdpMid ?: "0", it.sdpMLineIndex.toUShort()) }
+        for (c in s.exchangeIce(mine)) pc?.addIceCandidate(IceCandidate(c.mid, c.mline.toInt(), c.candidate))
 
         worker.scheduleWithFixedDelay({
             try {
-                if (!stopped) h.keepAlive()
+                if (!stopped) s.keepAlive()
             } catch (e: Exception) {
                 Log.w(TAG, "keepalive", e)
             }
-        }, keepAlive.toLong(), keepAlive.toLong(), TimeUnit.SECONDS)
+        }, keepAlive, keepAlive, TimeUnit.SECONDS)
         // no picture within 30 s of connecting: tell the user rather than wait for ever
         worker.schedule({ if (!stopped && frames == 0L) fail(T("The Xbox sent no picture. Check that Remote Play works on this network, then try again.")) }, 30, TimeUnit.SECONDS)
     }
 
-    private fun wake(h: XboxHome) {
-        try {
-            XboxAuth.wake(ctx, console.serverId)
-        } catch (e: Exception) {
-            Log.w(TAG, "wake", e)
-        }
-        // (up to 45 s for it to come on)
-        val until = System.currentTimeMillis() + 45_000
-        while (!stopped && System.currentTimeMillis() < until) {
-            Thread.sleep(3000)
-            val c = try {
-                h.consoles().firstOrNull { it.serverId == console.serverId }
-            } catch (e: IOException) {
-                null
-            }
-            if (c != null && !c.asleep) return
-        }
-    }
-
-    private fun waitReady(h: XboxHome) {
-        var connected = false
-        val until = System.currentTimeMillis() + 90_000
-        while (!stopped && System.currentTimeMillis() < until) {
-            val (state, error) = h.state()
-            when (state) {
-                "Provisioned" -> return
-                "ReadyToConnect" -> if (!connected) {
-                    h.connect(XboxAuth.transferToken(ctx))
-                    connected = true
-                }
-                "Failed" -> throw IOException(failure(error))
-            }
-            Thread.sleep(1000)
-        }
-        if (!stopped) throw IOException(T("The Xbox didn't get ready to stream. Check that it's on or asleep (not off), then try again."))
-    }
-
-    /** What the console's error means for the user. */
-    private fun failure(error: String?): String = when {
-        error == null -> T("The Xbox refused the stream.")
-        error.contains("disabled streaming", true) -> T("Remote features are off on the Xbox: Settings › Devices & connections › Remote features.")
-        error.contains("WaitingForServerToRegister", true) -> T("The Xbox isn't connected to Xbox services. Restart the Xbox (hold its power button for 10 s), then try again.")
-        error.contains("xboxstreaminghelper", true) -> T("The Xbox's streaming stopped working. Restart the Xbox (hold its power button for 10 s), then try again.")
-        else -> T("The Xbox refused the stream.") + " ($error)"
-    }
-
+    /** What went wrong, for the user. */
     private fun describe(e: Exception): String = when (e) {
-        is XboxAuth.SignedOut -> T("Signed out of Microsoft. Sign in again in Setup.")
-        is HttpError -> if (e.code == 401 || e.code == 403) T("Microsoft refused the sign-in for Remote Play. Sign in again in Setup.") else e.message ?: "HTTP ${e.code}"
+        is XboxException.SignedOut -> {
+            // (Microsoft no longer takes the saved sign-in: it's forgotten)
+            XboxAuth.signOut(ctx)
+            T("Signed out of Microsoft. Sign in again in Setup.")
+        }
+        is XboxException.SignInRefused -> T("Microsoft refused the sign-in for Remote Play. Sign in again in Setup.")
+        is XboxException.NotListed -> T("This Xbox isn't on your Microsoft account's list any more. Choose it again in Setup.")
+        is XboxException.NotReady -> T("The Xbox didn't get ready to stream. Check that it's on or asleep (not off), then try again.")
+        is XboxException.Refused -> when (e.kind) {
+            XboxRefusal.REMOTE_FEATURES_OFF -> T("Remote features are off on the Xbox: Settings › Devices & connections › Remote features.")
+            XboxRefusal.NOT_REGISTERED -> T("The Xbox isn't connected to Xbox services. Restart the Xbox (hold its power button for 10 s), then try again.")
+            XboxRefusal.STREAMING_STOPPED -> T("The Xbox's streaming stopped working. Restart the Xbox (hold its power button for 10 s), then try again.")
+            XboxRefusal.OTHER -> T("The Xbox refused the stream.") + (e.detail?.let { " ($it)" } ?: "")
+        }
+        is XboxException.Failed -> e.reason
         else -> e.message ?: e.toString()
     }
 
@@ -253,7 +225,7 @@ class XboxStream(
         done.await(10, TimeUnit.SECONDS)
         val o = offer ?: throw IOException("WebRTC offer: ${error ?: "no answer"}")
         // (the console's sound in stereo, as the web player asks)
-        val sdp = o.description.replace("useinbandfec=1", "useinbandfec=1;stereo=1")
+        val sdp = xboxStereo(o.description)
         awaitSdp { p.setLocalDescription(it, SessionDescription(SessionDescription.Type.OFFER, sdp)) }
         return sdp
     }
@@ -292,57 +264,40 @@ class XboxStream(
     private fun opened(label: String) {
         if (stopped) return
         when (label) {
-            "message" -> sendText("message", JSONObject().put("type", "Handshake").put("version", "messageV1").put("id", uuid()).put("cv", nextCv()))
+            "message" -> sendText("message", xboxHandshake(nextCv()))
             // (who this client is: no touch screen)
-            "input" -> sendInput(clientMetadata())
+            "input" -> sendInput(xboxClientMetadata(nextSeq(), ms()))
         }
     }
 
     /** The console's messages: after its HandshakeAck, the greetings that start the picture. */
     private fun message(text: String) {
-        if (stopped) return
-        val o = try {
-            JSONObject(text)
-        } catch (e: Exception) {
-            return
-        }
-        if (o.optString("type") != "HandshakeAck") return
+        if (stopped || !xboxIsHandshakeAck(text)) return
         // control: allowed in, and a controller slot (as the web player does; the real controller stays on the console)
-        sendText("control", JSONObject().put("message", "authorizationRequest").put("accessKey", "4BDB3609-C1F1-4195-9B37-FEFF45DA8B8E"))
-        sendText("control", JSONObject().put("message", "gamepadChanged").put("gamepadIndex", 0).put("wasAdded", false))
-        worker.schedule({ sendText("control", JSONObject().put("message", "gamepadChanged").put("gamepadIndex", 0).put("wasAdded", true)) }, 500, TimeUnit.MILLISECONDS)
-        val first = listOf(
-            "/streaming/systemUi/configuration" to JSONObject().put("version", org.json.JSONArray(listOf(0, 2, 0))).put("systemUis", org.json.JSONArray(listOf(10, 19, 31, 27, 32, -44, 40, 41, -43))),
-            "/streaming/properties/clientappinstallidchanged" to JSONObject().put("clientAppInstallId", uuid()),
-            "/streaming/characteristics/orientationchanged" to JSONObject().put("orientation", 0),
-            "/streaming/characteristics/touchinputenabledchanged" to JSONObject().put("touchInputEnabled", false),
-            "/streaming/characteristics/clientdevicecapabilities" to JSONObject(),
-            "/streaming/characteristics/dimensionschanged" to JSONObject()
-                .put("horizontal", 1920).put("vertical", 1080).put("preferredWidth", 1920).put("preferredHeight", 1080)
-                .put("safeAreaLeft", 0).put("safeAreaTop", 0).put("safeAreaRight", 1920).put("safeAreaBottom", 1080)
-                .put("supportsCustomResolution", true),
-        )
-        for ((target, content) in first) {
-            sendText("message", JSONObject().put("type", "Message").put("content", content.toString()).put("id", uuid()).put("target", target).put("cv", nextCv()))
-        }
+        sendText("control", xboxAuthorizationRequest())
+        sendText("control", xboxGamepadChanged(0u, false))
+        worker.schedule({ sendText("control", xboxGamepadChanged(0u, true)) }, 500, TimeUnit.MILLISECONDS)
+        val greetings = xboxGreetings(uuid(), (cv + 1).toUInt())
+        cv += greetings.size
+        for (m in greetings) sendText("message", m)
         keyframe()
         // every 10 s: the input channel's sign of life, and a whole picture again if none came
         worker.scheduleWithFixedDelay({
             if (stopped) return@scheduleWithFixedDelay
-            sendInput(metadata())
+            sendInput(xboxMetadata(nextSeq(), ms(), System.currentTimeMillis().toUInt()))
             if (frames == framesAtCheck) keyframe()
             framesAtCheck = frames
         }, 2, 10, TimeUnit.SECONDS)
     }
 
     private fun keyframe() {
-        sendText("control", JSONObject().put("message", "videoKeyframeRequested").put("ifrRequested", true))
+        sendText("control", xboxKeyframeRequest())
     }
 
-    private fun sendText(label: String, o: JSONObject) {
+    private fun sendText(label: String, text: String) {
         val dc = channels[label] ?: return
         if (dc.state() != DataChannel.State.OPEN) return
-        dc.send(DataChannel.Buffer(ByteBuffer.wrap(o.toString().toByteArray()), false))
+        dc.send(DataChannel.Buffer(ByteBuffer.wrap(text.toByteArray()), false))
     }
 
     private fun sendInput(b: ByteArray) {
@@ -351,26 +306,12 @@ class XboxStream(
         dc.send(DataChannel.Buffer(ByteBuffer.wrap(b), true))
     }
 
-    private fun header(type: Int, extra: Int): ByteBuffer = ByteBuffer.allocate(14 + extra).order(ByteOrder.LITTLE_ENDIAN).apply {
-        putShort(type.toShort())
-        putInt(inputSeq++)
-        putDouble((System.nanoTime() - started) / 1e6)
-    }
+    private fun nextCv(): UInt = (++cv).toUInt()
 
-    private fun clientMetadata(): ByteArray = header(8, 1).put(0.toByte()).array()
+    private fun nextSeq(): UInt = (inputSeq++).toUInt()
 
-    /** One frame's timings (made up: this client draws nothing), which the console takes as a sign of life. */
-    private fun metadata(): ByteArray {
-        val now = ((System.nanoTime() - started) / 1_000_000).toInt()
-        return header(1, 1 + 28).apply {
-            put(1.toByte())
-            putInt(System.currentTimeMillis().toInt())
-            repeat(5) { putInt(now) }
-            putInt(System.currentTimeMillis().toInt())
-        }.array()
-    }
-
-    private fun nextCv(): String = (++cv).toString()
+    /** ms since the stream started (the input packets' clock) */
+    private fun ms(): Double = (System.nanoTime() - started) / 1e6
 
     private fun uuid() = UUID.randomUUID().toString()
 
@@ -462,7 +403,9 @@ class XboxStream(
 
     private fun close() {
         try {
-            home?.stop()
+            session?.stop()
+            session?.close()
+            session = null
         } catch (e: Exception) {
             Log.w(TAG, "stop session", e)
         }
