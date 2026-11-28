@@ -446,7 +446,10 @@ private val CONTENT_TEXT = mapOf(
     "phone_text" to ("WhatUp chats" to "The phone's chats, translated on a second phone beside it."),
     "phone_bubble" to ("Message bubble" to "A new message's bubble at the bottom right, translated above it."),
     "pause_home" to ("First page and Game page" to "The menu's first page (Map, Game, Store, Help…), saving and loading, and their questions."),
-    "pause_map" to ("Map" to "The map's buttons and the objective card at the top left."),
+    "pause_map" to ("Map" to "The objective card at the top left of the map."),
+    "pause_map_index" to ("Map index" to "The map's list on the left: Personal, Story, Robberies and the rest."),
+    "pause_map_box" to ("Map place box" to "The box of the place or mission under the cursor, drawn again under it."),
+    "pause_map_buttons" to ("Map buttons" to "The map's buttons at the bottom right: Recenter, 2D view, Add marker and the rest."),
     "pause_brief" to ("Brief" to "The Brief tab: what was said, help texts and objectives so far."),
     "pause_jason_lucia" to ("Jason & Lucia" to "The Jason & Lucia tab."),
     "pause_progress" to ("Progress and stats" to "The Progress tab's cards and the stats pages."),
@@ -594,15 +597,16 @@ class PagesPanel(h: Host) : Panel(h) {
 
     /**
      * A page switch as the profile has it: as set; else, one split from an older switch ("inherits"), as that one
-     * is set; else the script's default (the core's pagescript::option_on).
+     * is (down the chain, a few at most: the map's index from the map, the map from the pause menu); else the
+     * script's default (the core's pagescript::option_on).
      */
-    private fun optionOn(options: JSONArray, more: JSONObject, id: String): Boolean {
+    private fun optionOn(options: JSONArray, more: JSONObject, id: String, depth: Int = 0): Boolean {
         if (more.has(id)) return more.optBoolean(id)
         val opt = (0 until options.length()).map { options.getJSONObject(it) }.firstOrNull { it.optString("id") == id } ?: return false
         val old = opt.optString("inherits")
-        if (old.isNotEmpty() && old != id) {
+        if (old.isNotEmpty() && old != id && depth < 4) {
+            if ((0 until options.length()).any { options.getJSONObject(it).optString("id") == old }) return optionOn(options, more, old, depth + 1)
             if (more.has(old)) return more.optBoolean(old)
-            (0 until options.length()).map { options.getJSONObject(it) }.firstOrNull { it.optString("id") == old }?.let { return it.optBoolean("on") }
         }
         return opt.optBoolean("on")
     }
