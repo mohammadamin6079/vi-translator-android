@@ -11,6 +11,13 @@ class App : Application() {
         super.onCreate()
         Crashes.install(this)
         core = Cores.create(this, MlKitRecognizer())
+        // (the stream resolutions this app kept itself before the core had them: moved in, once)
+        try {
+            val prefs = Prefs(this)
+            core.adoptStreamResolutions(prefs.savedPsResolution, prefs.savedXboxResolution)
+        } catch (e: Exception) {
+            android.util.Log.w("App", "stream resolutions", e)
+        }
         // The TV page is served while the app runs (as the PC app does while open): a connected TV
         // finds the phone at once, and shows the translations when translating starts.
         Thread {
@@ -30,5 +37,9 @@ class App : Application() {
         /** Reading the game, while translating (TranslateService sets it). */
         @Volatile
         var reader: Reader? = null
+
+        /** The Remote Play stream's numbers, while it runs with the stream line on (stream_stats). */
+        @Volatile
+        var streamStats: app.vitranslator.phone.read.StreamStats? = null
     }
 }

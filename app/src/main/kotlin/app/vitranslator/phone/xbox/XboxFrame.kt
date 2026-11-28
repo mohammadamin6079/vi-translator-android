@@ -27,9 +27,62 @@ class XboxFrame(private val frame: VideoFrame) : Frame {
         }
     }
 
+    /**
+     * The threaded stream option: only the I420 picture is made here (the texture must be let go on
+     * WebRTC's thread); the planes aren't copied, they're converted straight from it on the reading
+     * thread ([I420Snapshot]).
+     */
+    override fun snapshotLater(done: (Snapshot?) -> Unit) {
+        val i420 = try {
+            frame.buffer.toI420()
+        } catch (e: RuntimeException) {
+            null
+        }
+        done(i420?.let { I420Snapshot(it) })
+    }
+
     private fun bytes(b: java.nio.ByteBuffer, size: Int): ByteArray {
         val d = b.duplicate()
         d.rewind()
         return ByteArray(minOf(size, d.remaining())).also { d.get(it) }
+    }
+}
+
+/** WebRTC's I420 picture to RGBA, row by row from its own buffers (released once converted). */
+class I420Snapshot(private val i420: VideoFrame.I420Buffer) : Snapshot {
+    override val width: Int = i420.width
+    override val height: Int = i420.height
+
+    override fun rgba(): ByteArray {
+        try {
+            val w = width
+            val h = height
+            val out = ByteArray(w * h * 4)
+            val cw = (w + 1) / 2
+            val yRow = ByteArray(w)
+            val uRow = ByteArray(cw)
+            val vRow = ByteArray(cw)
+            val dy = i420.dataY.duplicate()
+            val du = i420.dataU.duplicate()
+            val dv = i420.dataV.duplicate()
+            var i = 0
+            for (row in 0 until h) {
+                dy.position(row * i420.strideY)
+                dy.get(yRow)
+                if (row and 1 == 0) {
+                    du.position((row shr 1) * i420.strideU)
+                    du.get(uRow)
+                    dv.position((row shr 1) * i420.strideV)
+                    dv.get(vRow)
+                }
+                for (col in 0 until w) {
+                    YuvSnapshot.pixel(out, i, yRow[col].toInt() and 255, uRow[col shr 1].toInt() and 255, vRow[col shr 1].toInt() and 255)
+                    i += 4
+                }
+            }
+            return out
+        } finally {
+            i420.release()
+        }
     }
 }

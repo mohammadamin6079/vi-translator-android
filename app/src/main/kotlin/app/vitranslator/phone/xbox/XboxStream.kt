@@ -16,6 +16,8 @@ import app.vitranslator.core.xboxKeyframeRequest
 import app.vitranslator.core.xboxMetadata
 import app.vitranslator.core.xboxStereo
 import app.vitranslator.phone.read.Reader
+import app.vitranslator.phone.read.StreamOptions
+import app.vitranslator.phone.read.StreamStats
 import app.vitranslator.phone.ui.T
 import org.webrtc.DataChannel
 import org.webrtc.DefaultVideoDecoderFactory
@@ -27,6 +29,8 @@ import org.webrtc.MediaStream
 import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
+import org.webrtc.PlatformSoftwareVideoDecoderFactory
+import org.webrtc.RTCStatsReport
 import org.webrtc.RtpReceiver
 import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
@@ -59,6 +63,7 @@ class XboxStream(
     private val ctx: Context,
     private val console: XboxConsole,
     private val resolution: Int,
+    private val options: StreamOptions,
     private val reader: Reader,
     private val listener: Listener,
 ) {
@@ -94,6 +99,12 @@ class XboxStream(
     var frames = 0L
         private set
     private var framesAtCheck = 0L
+
+    /** The numbers for the stream line, while it's on (StreamOptions.stats): from WebRTC's own statistics. */
+    val stats: StreamStats? = if (options.stats) StreamStats().apply { codec = "H.264" } else null
+
+    // (fast recovery: the losses counted at the last look at WebRTC's statistics)
+    private var lossesSeen = -1L
 
     fun start() {
         listener.onState(State.CONNECTING, null)
@@ -180,7 +191,8 @@ class XboxStream(
         adm = a
         val f = PeerConnectionFactory.builder()
             .setAudioDeviceModule(a)
-            .setVideoDecoderFactory(DefaultVideoDecoderFactory(e.eglBaseContext))
+            // (the software choice: MediaCodec's own software decoders, c2.android / OMX.google, through WebRTC)
+            .setVideoDecoderFactory(if (options.software) PlatformSoftwareVideoDecoderFactory(e.eglBaseContext) else DefaultVideoDecoderFactory(e.eglBaseContext))
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(e.eglBaseContext, false, false))
             .createPeerConnectionFactory()
         factory = f
@@ -288,6 +300,48 @@ class XboxStream(
             if (frames == framesAtCheck) keyframe()
             framesAtCheck = frames
         }, 2, 10, TimeUnit.SECONDS)
+        if (stats != null || options.fastRecovery) {
+            worker.scheduleWithFixedDelay({ if (!stopped) pollStats() }, 1, if (options.fastRecovery) 500L else 1000L, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    /**
+     * WebRTC's statistics of the video (its inbound-rtp report): the stream line's numbers, and with
+     * fast recovery a keyframe asked for at once when packets were lost or frames dropped since the
+     * last look (WebRTC asks the console itself too, by RTCP; this is the Xbox's own request).
+     */
+    private fun pollStats() {
+        val p = pc ?: return
+        p.getStats { report: RTCStatsReport ->
+            val video = report.statsMap.values.firstOrNull { it.type == "inbound-rtp" && it.members["kind"] == "video" } ?: return@getStats
+            val m = video.members
+            fun long(k: String) = (m[k] as? Number)?.toLong() ?: 0L
+            val lost = long("packetsLost")
+            val dropped = long("framesDropped")
+            stats?.let { st ->
+                st.received = long("framesReceived")
+                st.decoded = long("framesDecoded")
+                st.lost = lost
+                st.bad = dropped
+                st.bytes = long("bytesReceived")
+                // (seconds, summed over the frames decoded)
+                st.decodeUs = (((m["totalDecodeTime"] as? Number)?.toDouble() ?: 0.0) * 1e6).toLong()
+                st.decodeCount = st.decoded
+                st.width = long("frameWidth").toInt()
+                st.height = long("frameHeight").toInt()
+                (m["decoderImplementation"] as? String)?.let { st.decoder = it }
+                (m["codecId"] as? String)?.let { id -> (report.statsMap[id]?.members?.get("mimeType") as? String)?.let { st.codec = it.substringAfter('/') } }
+            }
+            if (options.fastRecovery) {
+                val losses = lost + dropped
+                if (lossesSeen >= 0 && losses > lossesSeen) worker.execute {
+                    if (stopped) return@execute
+                    keyframe()
+                    stats?.let { it.keyframes++ }
+                }
+                lossesSeen = losses
+            }
+        }
     }
 
     private fun keyframe() {

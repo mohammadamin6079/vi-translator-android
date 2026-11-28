@@ -44,9 +44,38 @@ class SourcePanel(h: Host) : Panel(h) {
         if (prefs.console == "card") cardSetup() else stopWatchingCard()
         add(k.h3(T("Timing")))
         timing()
+        if (prefs.console == "ps5" || (prefs.console == "xbox" && !prefs.xboxWebPlayer)) streaming(prefs)
     }
 
     private fun lp(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(top) }
+
+    /**
+     * The Remote Play stream's options: the core's Streaming settings (the PS5's and the Xbox's resolution,
+     * the same as their "Stream quality" above, the stream line, the threaded copy, the read rate, the
+     * decoder, the codec, frame rate and bitrate, fast recovery), then this
+     * app's own low-latency decoding switch (PS5). They take effect when translating starts again.
+     */
+    private fun streaming(prefs: Prefs) {
+        val items = Schema.items("streaming")
+        if (items.isEmpty()) return
+        add(k.h3(T("Streaming")))
+        val ps = prefs.console == "ps5"
+        for (i in items) {
+            val key = i.optString("key")
+            // (frame rate, bitrate and codec are the PS5's only)
+            if (!ps && key in listOf("stream_fps", "stream_bitrate_kbps", "stream_codec")) continue
+            // (a resolution still 0, not yet given by the app: the schema's phone default)
+            add(k.item(i, { key2 -> cfg.value(key2)?.takeUnless { it == 0 } }) { key2, x ->
+                cfg.put(key2, x)
+                // (the consoles' "Stream quality" above show the same setting)
+                if (key2 == "ps5_resolution" || key2 == "xbox_resolution") refresh()
+            })
+        }
+        // (PS5 only: WebRTC makes the Xbox's decoder itself)
+        if (prefs.console != "ps5") return
+        add(k.check(T("Low-latency decoding"), prefs.streamLowLatency) { prefs.streamLowLatency = it })
+        add(k.muted(T("With the hardware decoder: asks the phone's decoder to give each frame at once (Android 11 and later, and some phone makers' decoders). Off: as before."), small = true))
+    }
 
     private fun consoleChoice(id: String, name: String, about: String, on: Boolean): View {
         val c = k.column(

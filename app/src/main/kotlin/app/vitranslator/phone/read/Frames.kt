@@ -12,6 +12,21 @@ interface Frame {
      * conversion); [Snapshot.rgba] then makes the RGBA picture on the reading thread.
      */
     fun snapshot(): Snapshot
+
+    /**
+     * The copy for a producer that can make it without waiting (the threaded stream option): [done]
+     * gets it, or null when it failed, exactly once, maybe later and on another thread. The frame
+     * can be let go once this returns. As [snapshot] for the others.
+     */
+    fun snapshotLater(done: (Snapshot?) -> Unit) {
+        val s = try {
+            snapshot()
+        } catch (e: RuntimeException) {
+            android.util.Log.w("Frame", "copy failed", e)
+            null
+        }
+        done(s)
+    }
 }
 
 interface Snapshot {

@@ -94,6 +94,10 @@ class RustCore(context: Context, recognizer: Recognizer) : Core {
 
     override fun configJson(): String = engine.configJson()
 
+    override fun adoptStreamResolutions(ps5: Int, xbox: Int) {
+        engine.adoptStreamResolutions(ps5.coerceAtLeast(0).toUInt(), xbox.coerceAtLeast(0).toUInt())
+    }
+
     override fun updateConfig(patch: String) {
         try {
             engine.updateConfig(patch)

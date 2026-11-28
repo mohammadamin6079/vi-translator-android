@@ -8,6 +8,7 @@ import android.opengl.EGLDisplay
 import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.opengl.GLES30
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
@@ -32,7 +33,12 @@ import java.util.concurrent.TimeUnit
  * Every frame is taken from the decoder at once (it never waits); `onFrame` gets each one on the GL
  * thread, and its pixels are copied only if it's asked for them then (`Frame.snapshot`).
  */
-class GlFrames(private val width: Int, private val height: Int, private val onFrame: (Frame) -> Unit) {
+class GlFrames(
+    private val width: Int,
+    private val height: Int,
+    private val threaded: Boolean = false,
+    private val onFrame: (Frame) -> Unit,
+) {
     private val thread = HandlerThread("ps-gl").apply { start() }
     private val handler = Handler(thread.looper)
 
@@ -46,6 +52,13 @@ class GlFrames(private val width: Int, private val height: Int, private val onFr
     private val quad: FloatBuffer = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
         .apply { put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)).position(0) }
     private val pixels: ByteBuffer = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
+
+    // the threaded stream option (OpenGL ES 3): the copy goes into a pixel buffer the GPU fills on its own, and is
+    // taken once a fence says it's done, so this thread never waits for the GPU (glReadPixels into memory does)
+    private var es3 = false
+    private var pbo = 0
+    private var fence = 0L
+    private var pending: ((Snapshot?) -> Unit)? = null
 
     /** Where the decoder draws (null when the GPU couldn't be set up). */
     var surface: Surface? = null
@@ -74,16 +87,30 @@ class GlFrames(private val width: Int, private val height: Int, private val onFr
         check(display != EGL14.EGL_NO_DISPLAY) { "no EGL display" }
         val version = IntArray(2)
         check(EGL14.eglInitialize(display, version, 0, version, 1)) { "eglInitialize" }
-        val attribs = intArrayOf(
-            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
-            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
-            EGL14.EGL_NONE,
-        )
-        val configs = arrayOfNulls<EGLConfig>(1)
-        val n = IntArray(1)
-        check(EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, n, 0) && n[0] > 0) { "no RGBA config" }
-        val config = configs[0]!!
-        context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+        fun config(renderable: Int): EGLConfig? {
+            val attribs = intArrayOf(
+                EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_RENDERABLE_TYPE, renderable, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+                EGL14.EGL_NONE,
+            )
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val n = IntArray(1)
+            return if (EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, n, 0) && n[0] > 0) configs[0] else null
+        }
+        var config: EGLConfig? = null
+        if (threaded) {
+            // (OpenGL ES 3 for the pixel buffer; a phone without it copies as without the option)
+            config = config(EGL_OPENGL_ES3_BIT)
+            if (config != null) {
+                context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
+                es3 = context != EGL14.EGL_NO_CONTEXT
+            }
+            if (!es3) Log.w(TAG, "no OpenGL ES 3: the frames are copied as without the threaded option")
+        }
+        if (!es3) {
+            config = checkNotNull(config(EGL14.EGL_OPENGL_ES2_BIT)) { "no RGBA config" }
+            context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+        }
         check(context != EGL14.EGL_NO_CONTEXT) { "eglCreateContext" }
         // (the picture is drawn into this off-screen surface, the size of the stream)
         eglSurface = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, width, EGL14.EGL_HEIGHT, height, EGL14.EGL_NONE), 0)
@@ -99,6 +126,15 @@ class GlFrames(private val width: Int, private val height: Int, private val onFr
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+
+        if (es3) {
+            val b = IntArray(1)
+            GLES30.glGenBuffers(1, b, 0)
+            pbo = b[0]
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pbo)
+            GLES30.glBufferData(GLES30.GL_PIXEL_PACK_BUFFER, width * height * 4, null, GLES30.GL_STREAM_READ)
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
+        }
 
         val st = SurfaceTexture(texture)
         st.setDefaultBufferSize(width, height)
@@ -117,13 +153,26 @@ class GlFrames(private val width: Int, private val height: Int, private val onFr
             return
         }
         st.getTransformMatrix(matrix)
+        // (a copy under way, threaded: taken if the GPU is done with it)
+        if (pending != null) finishCopy(false)
         onFrame(object : Frame {
             override fun snapshot(): Snapshot = copy()
+
+            override fun snapshotLater(done: (Snapshot?) -> Unit) {
+                if (!es3 || pending != null) return super.snapshotLater(done)
+                try {
+                    startCopy(done)
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "copy", e)
+                    pending = null
+                    done(null)
+                }
+            }
         })
     }
 
-    /** The current frame as RGBA, top row first (on the GL thread, from `onFrame`). */
-    private fun copy(): Snapshot {
+    /** The current frame drawn into the off-screen picture (RGBA, upside down: see VERTEX). */
+    private fun draw() {
         GLES20.glViewport(0, 0, width, height)
         GLES20.glUseProgram(program)
         val pos = GLES20.glGetAttribLocation(program, "pos")
@@ -134,6 +183,11 @@ class GlFrames(private val width: Int, private val height: Int, private val onFr
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texture)
         GLES20.glUniform1i(GLES20.glGetUniformLocation(program, "picture"), 0)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+    }
+
+    /** The current frame as RGBA, top row first (on the GL thread, from `onFrame`). */
+    private fun copy(): Snapshot {
+        draw()
         pixels.clear()
         GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
         val err = GLES20.glGetError()
@@ -141,6 +195,10 @@ class GlFrames(private val width: Int, private val height: Int, private val onFr
         val out = ByteArray(width * height * 4)
         pixels.rewind()
         pixels.get(out)
+        return snapshotOf(out)
+    }
+
+    private fun snapshotOf(out: ByteArray): Snapshot {
         val w = width
         val h = height
         return object : Snapshot {
@@ -150,8 +208,60 @@ class GlFrames(private val width: Int, private val height: Int, private val onFr
         }
     }
 
+    /** Threaded: the frame drawn and its copy into the pixel buffer started; [done] gets it from [finishCopy]. */
+    private fun startCopy(done: (Snapshot?) -> Unit) {
+        draw()
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pbo)
+        GLES30.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, 0)
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
+        val err = GLES20.glGetError()
+        if (err != GLES20.GL_NO_ERROR) throw IllegalStateException("glReadPixels: $err")
+        fence = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
+        GLES20.glFlush()
+        pending = done
+        // (taken at the next frame, or here soon if the stream pauses)
+        handler.postDelayed({ if (pending != null) finishCopy(true) }, COPY_CHECK_MS)
+    }
+
+    /**
+     * Threaded: the copy taken from the pixel buffer once the GPU is done ([wait]: it may still wait
+     * a little, when the stream gave no newer frame meanwhile).
+     */
+    private fun finishCopy(wait: Boolean) {
+        val done = pending ?: return
+        try {
+            val r = GLES30.glClientWaitSync(fence, 0, if (wait) WAIT_NS else 0L)
+            if (r == GLES30.GL_TIMEOUT_EXPIRED) {
+                if (wait) handler.postDelayed({ if (pending != null) finishCopy(true) }, COPY_CHECK_MS)
+                return
+            }
+            pending = null
+            GLES30.glDeleteSync(fence)
+            fence = 0L
+            if (r == GLES30.GL_WAIT_FAILED) throw IllegalStateException("glClientWaitSync failed")
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pbo)
+            val mapped = GLES30.glMapBufferRange(GLES30.GL_PIXEL_PACK_BUFFER, 0, width * height * 4, GLES30.GL_MAP_READ_BIT) as? ByteBuffer
+            val out = if (mapped != null) ByteArray(width * height * 4).also { mapped.order(ByteOrder.nativeOrder()).get(it) } else null
+            GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER)
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
+            done(out?.let { snapshotOf(it) })
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "copy", e)
+            pending = null
+            done(null)
+        }
+    }
+
     fun stop() {
         handler.post {
+            pending?.let { p ->
+                pending = null
+                p(null)
+            }
+            if (fence != 0L) GLES30.glDeleteSync(fence)
+            fence = 0L
+            if (pbo != 0) GLES30.glDeleteBuffers(1, intArrayOf(pbo), 0)
+            pbo = 0
             surface?.release()
             surface = null
             texture2?.release()
@@ -189,6 +299,13 @@ class GlFrames(private val width: Int, private val height: Int, private val onFr
 
     companion object {
         private const val TAG = "GlFrames"
+
+        // EGL_KHR_create_context's EGL_OPENGL_ES3_BIT_KHR (not in EGL14)
+        private const val EGL_OPENGL_ES3_BIT = 0x40
+
+        /** Threaded: how soon a copy is looked at again without a newer frame, and how long it may then wait for the GPU. */
+        private const val COPY_CHECK_MS = 8L
+        private const val WAIT_NS = 2_000_000L
 
         // (drawn upside down: glReadPixels gives the bottom row first, so the copy comes out top row first)
         private const val VERTEX = """
