@@ -110,7 +110,8 @@ class SourcePanel(h: Host) : Panel(h) {
         add(k.muted("2. " + T("Plug the card's USB into the phone (USB-C, or with a USB-C adapter or hub).")))
         add(k.muted("3. " + T("Press Start translating in Play.")))
         val st = app.vitranslator.phone.card.UsbCards.check(h.act)
-        val found = st.kind == app.vitranslator.phone.card.UsbCards.Kind.CAMERA
+        // (a card seen over USB the app may use is read with its own USB video driver)
+        val found = st.kind == app.vitranslator.phone.card.UsbCards.Kind.CAMERA || st.kind == app.vitranslator.phone.card.UsbCards.Kind.USB_NOT_CAMERA
         add(k.row(k.grow(k.text(CardText.status(st), k.base - 1f, if (found) k.text else k.muted, k.bold)),
             k.button(T("Check again")) { refresh() }, gap = 10).apply { layoutParams = lp(10) })
         val dev = st.device
@@ -122,6 +123,13 @@ class SourcePanel(h: Host) : Panel(h) {
                 }
             }.apply { layoutParams = lp(8) })
         }
+        val drivers = listOf(
+            app.vitranslator.phone.card.CardStream.DRIVER_AUTO to T("Automatic: as a camera, else the app's USB driver"),
+            app.vitranslator.phone.card.CardStream.DRIVER_CAMERA to T("As a camera (Android's)"),
+            app.vitranslator.phone.card.CardStream.DRIVER_USB to T("The app's USB video driver"),
+        )
+        add(k.field(T("Read the card"), k.select(drivers, Prefs(h.act).cardDriver, T("Read the card")) { Prefs(h.act).cardDriver = it },
+            T("Automatic is right for most phones. Choose the app's USB driver if the card is listed as a camera but shows no picture.")))
         add(k.check(T("4K picture"), Prefs(h.act).card4k) { Prefs(h.act).card4k = it })
         add(k.muted(T("Off: 1080p, which is plenty for reading text and what most cards send. On: the card's largest picture, up to 4K (slower to read)."), small = true))
         add(k.gap(14))

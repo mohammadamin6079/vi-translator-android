@@ -1,3 +1,9 @@
 [submodule "third-party/chiaki-ng"]
 	path = third-party/chiaki-ng
 	url = https://github.com/streetpea/chiaki-ng.git
+[submodule "third-party/libusb"]
+	path = third-party/libusb
+	url = https://github.com/libusb/libusb.git
+[submodule "third-party/libuvc"]
+	path = third-party/libuvc
+	url = https://github.com/libuvc/libuvc.git

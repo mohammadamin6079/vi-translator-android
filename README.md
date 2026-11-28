@@ -22,6 +22,11 @@ draws it over the game. The TV keeps showing the console's own HDMI picture at f
   the way xbox.com's player talks to the console (as the open-source XStreaming and Greenlight do):
   the stream is decoded straight into memory, never shown, with no sound or controller. Signing in is
   a code typed at microsoft.com/link. Microsoft's own web player inside the app stays as a choice.
+- **USB capture card:** the console's HDMI into the card, the card's USB into the phone. Read as an
+  external camera when Android offers it as one (Camera2), else with the app's own USB video driver
+  ([libuvc](https://github.com/libuvc/libuvc) over [libusb](https://github.com/libusb/libusb), on the
+  file descriptor Android's USB host API gives once the user allows it): MJPEG (decoded by Android),
+  YUY2 or NV12, 1080p (or 4K) up to 60 fps, as the card offers. No sound.
 - **Reading:** Google ML Kit text recognition, on the phone (Latin script).
 - **Translating and the TVs:** VI Translator's shared core (the `vi-translator-core` Rust crate),
   which also serves the TV page on the home network, so the TV apps connect to the phone just as
@@ -45,10 +50,12 @@ draws it over the game. The TV keeps showing the console's own HDMI picture at f
 
 The PS Remote Play library (chiaki-ng, in `third-party/chiaki-ng`, a submodule pinned to a release)
 is built on Linux only: it needs `protoc` and builds OpenSSL from source. Its Android JNI layer is in
-`native/jni` (from chiaki-ng's Android app, with this app's package and no audio).
+`native/jni` (from chiaki-ng's Android app, with this app's package and no audio). The USB video
+driver (`libvit-uvc.so`: libusb and libuvc, submodules in `third-party/` pinned to releases, and
+`native/uvc`) is built with it.
 
 ```sh
-git submodule update --init         # chiaki-ng (native/build.sh fetches its own submodules)
+git submodule update --init         # chiaki-ng, libusb, libuvc (native/build.sh fetches chiaki-ng's own)
 docker/build.sh                     # in Docker: the native libraries, then the debug APK
 docker/build.sh native              # the native libraries only, into native/out/jniLibs
 ./gradlew assembleDebug             # (any OS) the app, with native/out/jniLibs if it is there
@@ -107,6 +114,6 @@ the repository's secrets: `ANDROID_KEYSTORE_B64` (the keystore, base64), `ANDROI
 ## License
 
 [GNU AGPL v3](LICENSE), as it includes chiaki-ng (AGPL-3.0, with an OpenSSL exception); chiaki-ng's
-own files keep their license notices. PlayStation, PS5 and PS Remote Play are trademarks of Sony
+own files keep their license notices, as do libusb's (LGPL-2.1) and libuvc's (BSD). PlayStation, PS5 and PS Remote Play are trademarks of Sony
 Interactive Entertainment; Xbox is a trademark of Microsoft. This app isn't made or endorsed by
 either.

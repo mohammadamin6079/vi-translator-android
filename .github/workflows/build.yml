@@ -51,16 +51,18 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
-      - name: The chiaki-ng commit
+      - name: The chiaki-ng, libusb and libuvc commits
         id: chiaki
-        run: echo "sha=$(git -C third-party/chiaki-ng rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "sha=$(git -C third-party/chiaki-ng rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "usb=$(git -C third-party/libusb rev-parse --short HEAD)-$(git -C third-party/libuvc rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Native libraries (cached by their sources)
         id: native-cache
         uses: actions/cache@v4
         with:
           path: native/out
-          key: native-${{ steps.chiaki.outputs.sha }}-${{ env.core_sha }}-${{ hashFiles('native/CMakeLists.txt', 'native/build.sh', 'native/jni/**', 'native/cmake/**') }}
+          key: native-${{ steps.chiaki.outputs.sha }}-${{ steps.chiaki.outputs.usb }}-${{ env.core_sha }}-${{ hashFiles('native/CMakeLists.txt', 'native/build.sh', 'native/jni/**', 'native/uvc/**', 'native/cmake/**') }}
 
       - name: Build the native libraries
         if: steps.native-cache.outputs.cache-hit != 'true'
