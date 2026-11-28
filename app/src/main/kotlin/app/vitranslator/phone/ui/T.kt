@@ -1,15 +1,15 @@
 package app.vitranslator.phone.ui
 
 import android.content.Context
-import org.json.JSONArray
+import android.util.Log
 import org.json.JSONObject
 import java.util.Locale
 
 /**
  * The interface's words, as the desktop app's: each phrase is looked up by its English text in the
- * desktop's dictionaries (assets/i18n/<code>.json, from its ui/i18n by tools/sync_desktop_ui.py),
- * then in the phone's own (assets/i18n-phone/<code>.json, for what only the phone says); a phrase
- * missing from both stays English. {name} placeholders are filled from [vars].
+ * shared core's dictionaries (uiPhrases: the desktop's, then the phone apps' and this app's own, all
+ * kept in vi-translator-client-core); a phrase missing from them stays English. {name} placeholders
+ * are filled from [vars]. A build without the core's library speaks English.
  */
 object T {
     data class UiLang(val code: String, val name: String, val rtl: Boolean)
@@ -25,10 +25,10 @@ object T {
 
     private var dict: Map<String, String> = emptyMap()
 
-    fun load(ctx: Context, wanted: String) {
-        if (langs.size == 1) langs = readLangs(ctx)
+    fun load(@Suppress("UNUSED_PARAMETER") ctx: Context, wanted: String) {
+        if (langs.size == 1) langs = readLangs()
         code = langs.firstOrNull { it.code == wanted }?.code ?: "en"
-        dict = if (code == "en") emptyMap() else read(ctx, "i18n/$code.json") + read(ctx, "i18n-phone/$code.json")
+        dict = if (code == "en") emptyMap() else read(code)
     }
 
     /** The interface language for a phone whose own language is [locale] (the desktop's choice for a new install). */
@@ -52,17 +52,18 @@ object T {
         return s
     }
 
-    private fun readLangs(ctx: Context): List<UiLang> = try {
-        val a = JSONArray(ctx.assets.open("i18n/languages.json").bufferedReader().use { it.readText() })
-        (0 until a.length()).map { a.getJSONObject(it) }.map { UiLang(it.getString("code"), it.getString("name"), it.optBoolean("rtl")) }
-    } catch (e: Exception) {
+    // (Throwable: UnsatisfiedLinkError in a build without the core's library)
+    private fun readLangs(): List<UiLang> = try {
+        app.vitranslator.core.uiLanguages().map { UiLang(it.code, it.name, it.rtl) }.ifEmpty { langs }
+    } catch (e: Throwable) {
+        Log.w("T", "no interface languages from the core: $e")
         listOf(UiLang("en", "English", false))
     }
 
-    private fun read(ctx: Context, path: String): Map<String, String> = try {
-        val o = JSONObject(ctx.assets.open(path).bufferedReader().use { it.readText() })
+    private fun read(code: String): Map<String, String> = try {
+        val o = JSONObject(app.vitranslator.core.uiPhrases(code, "android"))
         o.keys().asSequence().associateWith { o.getString(it) }
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         emptyMap()
     }
 }

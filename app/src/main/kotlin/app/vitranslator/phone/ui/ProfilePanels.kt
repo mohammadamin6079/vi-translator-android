@@ -9,7 +9,7 @@ import app.vitranslator.phone.R
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The fonts bundled with the app (the desktop's BUNDLED_FONTS, SIL Open Font License). */
+/** The fonts bundled with the shared core (the desktop's BUNDLED_FONTS, SIL Open Font License): the core's settings schema. */
 object Fonts {
     /** the core's own list (fontList), read once */
     private val core: List<String> by lazy {
@@ -20,31 +20,24 @@ object Fonts {
         }
     }
 
-    val BUNDLED = listOf(
-        "Lalezar" to "heavy display, great for game titles",
-        "Changa" to "bold geometric",
-        "Cairo" to "clean, many weights",
-        "Tajawal" to "clean text",
-        "Noto Sans Arabic Medium" to "like GTA VI's subtitles",
-    )
+    /** name, what it's good for, its file */
+    private val bundled get() = Schema.list("fonts")
 
     fun options(withDefault: String?): List<Pair<String, String>> {
         val o = mutableListOf<Pair<String, String>>()
         if (withDefault != null) o += "" to withDefault
         o += (Kit.GROUP + "bundled") to T("Included with the app")
-        for ((n, note) in BUNDLED) o += n to "$n — ${T(note)}"
+        for (f in bundled) o += f.optString("name") to "${f.optString("name")} — ${T(f.optString("note"))}"
         // (any other font the core bundles)
-        for (n in core) if (BUNDLED.none { it.first == n }) o += n to n
+        for (n in core) if (bundled.none { it.optString("name") == n }) o += n to n
         return o
     }
 
-    fun face(k: Kit, name: String): Typeface? = when {
-        name.startsWith("Lalezar") -> k.font("Lalezar-Regular.ttf")
-        name.startsWith("Changa") -> k.font("Changa.ttf")
-        name.startsWith("Cairo") -> k.font("Cairo.ttf")
-        name.startsWith("Tajawal") -> k.font("Tajawal-Regular.ttf")
-        name.startsWith("Noto Sans Arabic") -> k.font("NotoSansArabic.ttf")
-        else -> null
+    /** a font's look ("Noto Sans Arabic" is drawn from "Noto Sans Arabic Medium"'s file too) */
+    fun face(k: Kit, name: String): Typeface? {
+        if (name.isEmpty()) return null
+        val f = bundled.firstOrNull { name.startsWith(it.optString("name")) || it.optString("name").startsWith(name) } ?: return null
+        return f.optString("file").takeIf { it.isNotEmpty() }?.let { k.font(it) }
     }
 }
 
@@ -230,13 +223,13 @@ class AreasPanel(h: Host) : Panel(h) {
         }.apply { (layoutParams as LinearLayout.LayoutParams).marginStart = k.dp(8) })
         card.addView(head)
         if (!sel) {
-            card.addView(k.muted(T("Translation: {where}", "where" to T(PLACEMENTS.firstOrNull { it.first == a.optString("placement") }?.second ?: "")), small = true).apply { setPadding(0, k.dp(6), 0, 0) })
+            card.addView(k.muted(T("Translation: {where}", "where" to (Schema.options("placements").firstOrNull { it.first == a.optString("placement") }?.second ?: "")), small = true).apply { setPadding(0, k.dp(6), 0, 0) })
             return card
         }
         val ctl = ArrayList<View>()
         fun c(v: View) = v.also { ctl.add(it); card.addView(it) }
 
-        c(k.field(T("Translation"), k.select(PLACEMENTS.map { it.first to T("Translation: {where}", "where" to T(it.second)) }, a.optString("placement", "over")) { v ->
+        c(k.field(T("Translation"), k.select(Schema.options("placements").map { it.first to T("Translation: {where}", "where" to it.second) }, a.optString("placement", "over")) { v ->
             if (v == "custom") toCustom(a) else a.put("placement", v)
             changed()
             drawList()
@@ -246,7 +239,7 @@ class AreasPanel(h: Host) : Panel(h) {
             a.put("font_family", it)
             changed()
         }))
-        c(k.field(T("Background"), k.select(listOf("" to T("Its text style's box"), "none" to T("None — outlined text, like game subtitles"), "game" to T("Game-style dark box")), a.optString("background")) {
+        c(k.field(T("Background"), k.select(Schema.options("backgrounds"), a.optString("background")) {
             a.put("background", it)
             changed()
         }))
@@ -279,7 +272,7 @@ class AreasPanel(h: Host) : Panel(h) {
         card.addView(k.label(T("Read area")).apply { setPadding(0, k.dp(14), 0, 0) })
         c(posGrid(a, listOf("x", "y", "w", "h")))
         if (a.optString("placement") != "custom") {
-            c(k.field(T("Text sits"), k.select(TEXT_POS.map { it.first to T(it.second) }, a.optString("text_pos")) {
+            c(k.field(T("Text sits"), k.select(Schema.options("text_pos"), a.optString("text_pos")) {
                 a.put("text_pos", it)
                 changed()
             }))
@@ -287,11 +280,11 @@ class AreasPanel(h: Host) : Panel(h) {
             card.addView(k.label(T("Translation region")).apply { setPadding(0, k.dp(14), 0, 0) })
             c(posGrid(a, listOf("out_x", "out_y", "out_w", "out_h")))
             c(k.row(
-                k.grow(k.select(listOf("top" to T("Text at the top"), "middle" to T("Text in the middle"), "bottom" to T("Text at the bottom")), a.optString("out_valign", "bottom")) {
+                k.grow(k.select(Schema.options("valign"), a.optString("out_valign", "bottom")) {
                     a.put("out_valign", it)
                     changed()
                 }),
-                k.grow(k.select(listOf("right" to T("Right"), "center" to T("Centre"), "left" to T("Left")), a.optString("out_halign", "center")) {
+                k.grow(k.select(Schema.options("halign"), a.optString("out_halign", "center")) {
                     a.put("out_halign", it)
                     changed()
                 }),
@@ -302,37 +295,26 @@ class AreasPanel(h: Host) : Panel(h) {
         return card
     }
 
-    /** How the area's translation comes on screen (the desktop's fxFields): the player's own, a built-in
-     *  profile's areas too. */
+    /** How the area's translation comes on screen (the desktop's fxFields; the core's settings schema): the player's
+     *  own, a built-in profile's areas too. An item for one look of the profile is greyed out with the other, with its note. */
     private fun fxForm(id: String, card: LinearLayout) {
         val fx = cfg.fxOf(id)
         val cover = cfg.coverLook()
-        fun set(key: String, v: Any) {
-            cfg.setFx(id, key, v)
-            preview.invalidate()
-        }
         card.addView(k.label(T("Showing the translation")).apply { setPadding(0, k.dp(14), 0, 0) })
-        card.addView(k.check(T("Black box at least as big as the game's text"), fx.optBoolean("cover_min")) { set("cover_min", it) }.apply { if (!cover) disable(this) })
-        card.addView(k.check(T("Black box as soon as the text appears, before its translation"), fx.optBoolean("cover_early")) { set("cover_early", it) }.apply { if (!cover) disable(this) })
-        if (!cover) card.addView(k.muted(T("The black box is for the look \"Over the game's text\" (Game profile)."), small = true))
-        card.addView(k.check(T("Lines stack up from the bottom line: the lines above are read only when the bottom one is there"), fx.optBoolean("stack_up")) { set("stack_up", it) })
-        card.addView(k.check(T("Right above the stacked lines, moving up with them (with the subtitles and the bottom instructions as one block)"), fx.optBoolean("ride")) { set("ride", it) }.apply { if (cover) disable(this) })
-        if (cover) card.addView(k.muted(T("Moving above the lines is for the look \"Above the game's text\" (Game profile)."), small = true))
-        card.addView(k.check(T("A border in Vice City colours, to tell it apart"), fx.optBoolean("accent")) { set("accent", it) })
-        card.addView(k.check(T("Only reviewed translations: a reading that matches none isn't shown"), fx.optBoolean("reviewed_only")) { set("reviewed_only", it) })
-        val fades = listOf(0, 100, 150, 250, 400, 600)
-        card.addView(k.field(T("Fade in"), k.select(fades.map { "$it" to if (it == 0) T("Off") else "$it ms" }, "${fx.optInt("fade_ms")}") { set("fade_ms", it.toInt()) }))
-    }
-
-    private fun disable(v: View) {
-        v.isEnabled = false
-        v.alpha = 0.5f
-        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) disable(v.getChildAt(i))
+        for (i in Schema.items("fx")) {
+            val look = i.optString("look")
+            val off = (look == "cover" && !cover) || (look == "above" && cover)
+            card.addView(k.item(i, { fx.opt(it) }) { key, v ->
+                cfg.setFx(id, key, v)
+                preview.invalidate()
+            }.apply { if (off) disable(this) })
+            if (off) i.optString("off_note").takeIf { it.isNotEmpty() }?.let { card.addView(k.muted(T(it), small = true)) }
+        }
     }
 
     /** Four percentage fields for a rectangle kept as fractions (the desktop's posGrid). */
     private fun posGrid(a: JSONObject, keys: List<String>): View {
-        val labels = listOf("Left %", "Top %", "Width %", "Height %")
+        val labels = Schema.strings("pos_labels").ifEmpty { listOf("Left %", "Top %", "Width %", "Height %") }
         val row = k.row(gap = 6)
         val edits = ArrayList<android.widget.EditText>()
         keys.forEachIndexed { i, key ->
@@ -356,7 +338,7 @@ class AreasPanel(h: Host) : Panel(h) {
         return row.apply { layoutParams = lp(6) }
     }
 
-    /** The desktop's STYLE_FIELDS for one area: its own style from its first change on. */
+    /** The desktop's STYLE_FIELDS for one area (the core's settings schema): its own style from its first change on. */
     private fun styleForm(a: JSONObject, card: LinearLayout, ctl: ArrayList<View>) {
         val s = Cfg.styleOf(a, cfg.style())
         fun set(key: String, v: Any) {
@@ -366,18 +348,7 @@ class AreasPanel(h: Host) : Panel(h) {
             preview.invalidate()
         }
         fun c(v: View) = v.also { ctl.add(it); card.addView(it) }
-        c(k.field(T("Text size (px at 1080p; scales with the game window)"), k.slider(10f, 96f, 1f, s.optDouble("font_size", 26.0).toFloat(), { "${it.toInt()} px" }) { set("font_size", it.toInt()) }))
-        c(k.check(T("Bold"), s.optBoolean("bold")) { set("bold", it) })
-        c(k.field(T("Line spacing"), k.slider(1f, 2.2f, 0.05f, s.optDouble("line_height", 1.5).toFloat(), { String.format(java.util.Locale.ROOT, "%.2f", it) }) { set("line_height", Math.round(it * 100) / 100.0) }))
-        c(k.field(T("Text color"), k.colorPick(s.optString("text_color", "#ffffff")) { set("text_color", it) }))
-        c(k.check(T("Color highlighted words like the game does"), s.optBoolean("keep_colors", true)) { set("keep_colors", it) })
-        c(k.field(T("Box color"), k.colorPick(s.optString("bg_color", "#000000")) { set("bg_color", it) }))
-        c(k.field(T("Box opacity"), k.slider(0f, 1f, 0.05f, s.optDouble("bg_opacity", 0.65).toFloat(), { String.format(java.util.Locale.ROOT, "%.2f", it) }) { set("bg_opacity", Math.round(it * 100) / 100.0) }))
-        c(k.field(T("Box padding"), k.slider(0f, 30f, 1f, s.optDouble("padding", 10.0).toFloat(), { it.toInt().toString() }) { set("padding", it.toInt()) }))
-        c(k.field(T("Box corner roundness"), k.slider(0f, 30f, 1f, s.optDouble("radius", 10.0).toFloat(), { it.toInt().toString() }) { set("radius", it.toInt()) }))
-        c(k.field(T("Text outline color"), k.colorPick(s.optString("outline_color", "#000000")) { set("outline_color", it) }))
-        c(k.field(T("Text outline width"), k.slider(0f, 6f, 0.5f, s.optDouble("outline_width", 0.0).toFloat(), { String.format(java.util.Locale.ROOT, "%.2f", it) }) { set("outline_width", it.toDouble()) }))
-        c(k.check(T("Text shadow"), s.optBoolean("shadow")) { set("shadow", it) })
+        for (i in Schema.items("style")) c(k.item(i, { if (s.has(it) && !s.isNull(it)) s.opt(it) else null }) { key, v -> set(key, v) })
         if (a.has("style") && !a.isNull("style")) {
             c(k.button(T("Reset to defaults")) {
                 a.put("style", org.json.JSONObject.NULL)
@@ -411,20 +382,6 @@ class AreasPanel(h: Host) : Panel(h) {
         preview.invalidate()
     }
 
-    companion object {
-        val PLACEMENTS = listOf(
-            "under_text" to "Below the game's text box (same left edge, at most its width)",
-            "above_text" to "Just above the game's text (centred on it)",
-            "above" to "Above the area", "below" to "Below the area", "right" to "To the right", "left" to "To the left",
-            "over" to "On top of the area", "custom" to "Custom position (drag it in the preview)",
-        )
-        val TEXT_POS = listOf(
-            "" to "Automatic for this placement",
-            "top-left" to "Top left", "top-center" to "Top centre", "top-right" to "Top right",
-            "middle-left" to "Middle left", "middle-center" to "Middle centre", "middle-right" to "Middle right",
-            "bottom-left" to "Bottom left", "bottom-center" to "Bottom centre", "bottom-right" to "Bottom right",
-        )
-    }
 }
 
 // ------------------------------------------------------------------------------------- Game pages
@@ -433,36 +390,10 @@ class AreasPanel(h: Host) : Panel(h) {
  * What's translated (Game pages): the name and the note of each switch the core lists for a game (page_options
  * "groups"; GTA VI's: the phone, the pause menu, the help and notices).
  */
-/** What's translated: the headings the core's switches go under ("group"), in their order (the desktop's CONTENT_GROUPS) */
-private val CONTENT_GROUPS = listOf(
-    "phone" to "Phone translations",
-    "menus" to "Pause menu and map",
-    "notices" to "Help, instructions and notices",
-    "screens" to "Other screens",
-)
-
-/** each switch's name and note (the desktop's CONTENT_TEXT) */
-private val CONTENT_TEXT = mapOf(
-    "phone_text" to ("WhatUp chats" to "The phone's chats, translated on a second phone beside it."),
-    "phone_bubble" to ("Message bubble" to "A new message's bubble at the bottom right, translated above it."),
-    "pause_home" to ("First page and Game page" to "The menu's first page (Map, Game, Store, Help…), saving and loading, and their questions."),
-    "pause_map" to ("Map" to "The objective card at the top left of the map."),
-    "pause_map_index" to ("Map index" to "The map's list on the left: Personal, Story, Robberies and the rest."),
-    "pause_map_box" to ("Map place box" to "The box of the place or mission under the cursor, drawn again under it."),
-    "pause_map_buttons" to ("Map buttons" to "The map's buttons at the bottom right: Recenter, 2D view, Add marker and the rest."),
-    "pause_brief" to ("Brief" to "The Brief tab: what was said, help texts and objectives so far."),
-    "pause_jason_lucia" to ("Jason & Lucia" to "The Jason & Lucia tab."),
-    "pause_progress" to ("Progress and stats" to "The Progress tab's cards and the stats pages."),
-    "pause_help" to ("Help pages" to "The Help menu's pages: Basics, Inventory, Vehicles and the rest."),
-    "pause_settings" to ("Settings pages" to "The settings: controls, display, audio and the rest."),
-    "pause_tabs" to ("Tab names and buttons" to "The row of tabs at the top and the buttons at the bottom right of every page."),
-    "help" to ("Help box" to "The help box at the top left."),
-    "instructions" to ("Instructions" to "The instructions under the subtitles."),
-    "game_notices" to ("Game notices" to "The game's notices, like “Controller disconnected”."),
-    "wasted" to ("Wasted and Busted" to "The big “wasted” when you die and “busted” when you're arrested."),
-    "mission_failed" to ("Mission failed" to "The “failed” page when a mission is lost: its reason and buttons."),
-    "weapon_wheel" to ("Weapon wheel" to "The weapon and item wheel: its tabs, the selected item and its stats."),
-)
+/** What's translated: the headings the core's switches go under ("group"), in their order, and each switch's name and
+ *  note (the core's settings schema; the desktop's CONTENT_GROUPS and CONTENT_TEXT) */
+private fun contentGroups() = Schema.list("content_groups").map { it.optString("id") to it.optString("title") }
+private fun contentText(id: String) = Schema.obj("content_switches").optJSONObject(id)
 
 /** Game pages: the game's own pages that get a hand-made translation, in the game's look. */
 class PagesPanel(h: Host) : Panel(h) {
@@ -492,7 +423,7 @@ class PagesPanel(h: Host) : Panel(h) {
 
     private fun draw(box: LinearLayout, script: JSONObject?, game: String) {
         box.removeAllViews()
-        val groups = script?.optJSONArray("groups")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }?.filter { CONTENT_TEXT.containsKey(it.optString("id")) && CONTENT_GROUPS.any { h -> h.first == it.optString("group") } } ?: emptyList()
+        val groups = script?.optJSONArray("groups")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }?.filter { contentText(it.optString("id")) != null && contentGroups().any { h -> h.first == it.optString("group") } } ?: emptyList()
         // (GTA VI's phone in the hand — its WhatUp chats translated on a second phone beside it: shown or not, the
         // player's, whatever the profile; with a core that lists What's translated, it's one of those switches)
         if (game == "gta6" && groups.isEmpty()) {
@@ -570,14 +501,14 @@ class PagesPanel(h: Host) : Panel(h) {
         card.addView(dialogue)
         card.addView(k.muted(T("Always translated."), small = true))
         // the switches under their headings
-        for ((heading, title) in CONTENT_GROUPS) {
+        for ((heading, title) in contentGroups()) {
             val under = groups.filter { it.optString("group") == heading }
             if (under.isEmpty()) continue
             card.addView(k.text(T(title), k.base, k.text, k.bold).apply { setPadding(0, k.dp(14), 0, 0) })
             for (g in under) {
-                val (name, about) = CONTENT_TEXT.getValue(g.optString("id"))
-                card.addView(k.switch(T(name), groupOn(g)) { setGroup(g, it) })
-                card.addView(k.muted(T(about), small = true))
+                val words = contentText(g.optString("id")) ?: continue
+                card.addView(k.switch(T(words.optString("name")), groupOn(g)) { setGroup(g, it) })
+                card.addView(k.muted(T(words.optString("about")), small = true))
             }
         }
         card.addView(k.button(T("Dialogue only")) {
