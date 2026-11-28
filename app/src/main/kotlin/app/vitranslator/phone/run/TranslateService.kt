@@ -191,13 +191,15 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
             main.post {
                 when (state) {
                     app.vitranslator.phone.card.CardStream.State.STREAMING -> Live.set(Live.State.READING, null)
+                    // (unplugged, waited for: the service stays)
+                    app.vitranslator.phone.card.CardStream.State.WAITING -> Live.set(Live.State.CONNECTING, detail)
                     else -> {
                         Live.set(if (state == app.vitranslator.phone.card.CardStream.State.FAILED) Live.State.FAILED else Live.State.ENDED, detail)
                         stopSelf()
                     }
                 }
             }
-        }.also { it.start(prefs.card4k) }
+        }.also { it.start(prefs.card4k, prefs.cardDriver) }
     }
 
     private fun startXbox(prefs: Prefs) {

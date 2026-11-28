@@ -18,11 +18,11 @@ import android.util.Log
 
 /**
  * A capture card as Android's USB host sees it, apart from the camera API: CardStream reads a card
- * only once Android offers it as an external camera (UVC), and many phones (several Samsung Galaxy
- * models among them) don't, though they see the card over USB (apps like "USB Camera" read it
- * there with their own USB video driver, which this app doesn't have). So a card is looked for in
- * both places, to say which step fails instead of "not supported": the camera, the USB device, the
- * permission to use it.
+ * as an external camera (UVC) when Android offers it so, and many phones (several Samsung Galaxy
+ * models among them) don't, though they see the card over USB: there the app reads it with its own
+ * USB video driver (UvcStream), once the user allows it. So a card is looked for in both places,
+ * to say which step fails instead of "not supported": the camera, the USB device, the permission
+ * to use it.
  */
 object UsbCards {
     private const val TAG = "UsbCards"
@@ -34,7 +34,7 @@ object UsbCards {
         CAMERA,
         /** a USB video device is plugged in, the app may not use it yet (Android asks) */
         USB_NEEDS_PERMISSION,
-        /** a USB video device, the app may use it, but Android doesn't offer it as a camera */
+        /** a USB video device the app may use, which Android doesn't offer as a camera: read with the app's USB driver */
         USB_NOT_CAMERA,
         /** a USB device is plugged in, but not a video one (a hub, a card without enough power...) */
         USB_OTHER,

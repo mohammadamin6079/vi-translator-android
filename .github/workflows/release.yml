@@ -127,6 +127,7 @@ jobs:
           "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -n1)/apksigner verify --print-certs "$APK"
           unzip -l "$APK" | grep -q "lib/arm64-v8a/libchiaki-jni.so" || { echo "::error::the APK has no PS Remote Play library"; exit 1; }
           unzip -l "$APK" | grep -q "lib/arm64-v8a/libvi_translator_ffi.so" || { echo "::error::the APK has no translation core"; exit 1; }
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libvit-uvc.so" || { echo "::error::the APK has no USB video driver"; exit 1; }
           unzip -l "$APK" | grep -q "lib/armeabi-v7a/libchiaki-jni.so" || { echo "::error::the APK has no 32-bit libraries"; exit 1; }
           unzip -l "$APK" | grep -q "lib/armeabi-v7a/libvi_translator_ffi.so" || { echo "::error::the APK has no 32-bit translation core"; exit 1; }
           AAB=app/build/outputs/bundle/playRelease/app-play-release.aab

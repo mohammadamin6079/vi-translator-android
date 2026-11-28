@@ -20,22 +20,24 @@ import app.vitranslator.phone.read.Reader
  * A USB capture card as the picture source: the console's HDMI goes into the card (most cards pass
  * the picture on to the TV), the card's USB into the phone. Phones that support USB cameras (UVC:
  * many on Android 14 and later) list the card as an external camera, opened here with Android's
- * camera API. Others see the card only as a USB device (UsbCards): reading it there would need a
- * USB video driver of the app's own (as "USB Camera" apps have), which it doesn't have yet; they
- * are told which step fails (UsbCards.check) instead.
+ * camera API: the first choice. Others see the card only as a USB device (UsbCards): it is then
+ * read with the app's own USB video driver (UvcStream: libuvc over libusb), after the user allows
+ * the app to use it. Setup › Source can also choose one of the two ([driver]).
  *
  * The card's picture goes through the GPU (GlFrames, as the PS5's): the camera draws into a
  * texture whatever format the card sends (MJPEG or YUY2, decoded by the phone), and a frame is read
  * as plain RGBA, so no frame layout is assumed.
  */
 class CardStream(private val ctx: Context, private val reader: Reader, private val listener: (State, String?) -> Unit) {
-    enum class State { STREAMING, ENDED, FAILED }
+    /** WAITING: not streaming for now (the card unplugged, waited for), with what to do in the detail */
+    enum class State { STREAMING, WAITING, ENDED, FAILED }
 
     private val thread = HandlerThread("card").apply { start() }
     private val handler = Handler(thread.looper)
     private var camera: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var gl: GlFrames? = null
+    private var uvc: UvcStream? = null
 
     @Volatile
     private var stopped = false
@@ -52,12 +54,23 @@ class CardStream(private val ctx: Context, private val reader: Reader, private v
 
     /**
      * Opens the card, at 1080p (or with [big], its largest picture up to 4K). A card just plugged in
-     * may take a moment to be listed as a camera: waited for a few seconds.
+     * may take a moment to be listed as a camera: waited for a few seconds. Then, with [driver]
+     * DRIVER_AUTO, a card seen only over USB is read with the app's USB video driver (DRIVER_USB:
+     * that one at once; DRIVER_CAMERA: never).
      */
-    fun start(big: Boolean) {
+    fun start(big: Boolean, driver: String = DRIVER_AUTO) {
+        if (driver == DRIVER_USB) {
+            handler.post { startUsb(big) }
+            return
+        }
         val id = find(ctx)
         if (id != null) {
             open(id, big)
+            return
+        }
+        // (a phone that doesn't say it has USB cameras, with a USB video device plugged in: no camera to wait for)
+        if (driver == DRIVER_AUTO && !supported(ctx) && UsbCards.devices(ctx).any { UsbCards.isVideo(it) }) {
+            handler.post { startUsb(big) }
             return
         }
         val cm = ctx.getSystemService(CameraManager::class.java)
@@ -85,9 +98,38 @@ class CardStream(private val ctx: Context, private val reader: Reader, private v
             if (stopped) return@postDelayed
             val st = UsbCards.check(ctx)
             Log.i(TAG, "no card as a camera: ${st.kind} ${st.name ?: ""} ${st.device?.let { UsbCards.transferOf(it) } ?: ""}")
-            listener(State.FAILED, app.vitranslator.phone.ui.CardText.failure(st))
+            if (driver == DRIVER_AUTO && (st.kind == UsbCards.Kind.USB_NOT_CAMERA || st.kind == UsbCards.Kind.USB_NEEDS_PERMISSION)) startUsb(big)
+            else listener(State.FAILED, app.vitranslator.phone.ui.CardText.failure(st, driver))
         }, WAIT_MS)
     }
+
+    /** The card seen over USB, read with the app's own USB video driver once the user allows it. */
+    private fun startUsb(big: Boolean) {
+        if (stopped) return
+        val d = UsbCards.devices(ctx).firstOrNull { UsbCards.isVideo(it) }
+        if (d == null) {
+            listener(State.FAILED, app.vitranslator.phone.ui.CardText.failure(UsbCards.check(ctx), DRIVER_USB))
+            return
+        }
+        if (!UvcNative.available) {
+            listener(State.FAILED, app.vitranslator.phone.ui.T("this build has no USB video driver"))
+            return
+        }
+        Log.i(TAG, "reading ${UsbCards.nameOf(d)} with the USB video driver")
+        UsbCards.requestPermission(ctx, d) { granted ->
+            if (stopped) return@requestPermission
+            if (!granted) {
+                listener(State.FAILED, app.vitranslator.phone.ui.T("USB access to the capture card wasn't allowed: start again and allow it when Android asks"))
+                return@requestPermission
+            }
+            uvc = UvcStream(ctx, reader, big) { state, detail ->
+                if (state == State.STREAMING) size = uvcSize()
+                listener(state, detail)
+            }.also { it.start(d) }
+        }
+    }
+
+    private fun uvcSize() = uvc?.size
 
     @SuppressLint("MissingPermission") // (asked for before translating starts: MainActivity)
     private fun open(id: String, big: Boolean) {
@@ -168,6 +210,8 @@ class CardStream(private val ctx: Context, private val reader: Reader, private v
 
     fun stop() {
         stopped = true
+        uvc?.stop()
+        uvc = null
         handler.post {
             try {
                 session?.close()
@@ -184,6 +228,15 @@ class CardStream(private val ctx: Context, private val reader: Reader, private v
 
     companion object {
         private const val TAG = "CardStream"
+
+        /** Setup › Source's choice of how the card is read: the camera first, then the app's USB driver */
+        const val DRIVER_AUTO = "auto"
+
+        /** only as a camera (Android's) */
+        const val DRIVER_CAMERA = "camera"
+
+        /** only with the app's own USB video driver */
+        const val DRIVER_USB = "usb"
 
         /** how long a card plugged in may take to be listed as a camera */
         private const val WAIT_MS = 4000L

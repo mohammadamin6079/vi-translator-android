@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Builds the app's native libraries into native/out/jniLibs/<abi>/, where Gradle picks them up:
 #   libchiaki-jni.so       PS Remote Play (chiaki-ng, from third-party/chiaki-ng)
+#   libvit-uvc.so          the app's own USB video driver for capture cards Android doesn't offer as
+#                          a camera (libuvc and libusb, from third-party/)
 #   libvi_translator_ffi.so   the shared Rust core (vi-translator-ffi, from
 #                             vi-translator-client-core), when VIT_CORE_DIR points at that repository (cargo-ndk);
 #                             its Kotlin bindings are copied into the app with it, so they match
@@ -21,17 +23,19 @@ STRIP="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
 # chiaki-ng's own submodules (only those the library needs)
 git -C ../third-party/chiaki-ng submodule update --init --depth 1 \
   third-party/nanopb third-party/jerasure third-party/gf-complete third-party/curl
+[ -f ../third-party/libuvc/src/stream.c ] && [ -f ../third-party/libusb/libusb/core.c ] || git -C .. submodule update --init third-party/libusb third-party/libuvc
 
 for ABI in $ABIS; do
-  echo "== chiaki-ng for $ABI"
+  echo "== chiaki-ng and the USB video driver for $ABI"
   cmake -S "$NATIVE" -B "build/$ABI" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="android-$API" \
     -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
     -DCMAKE_BUILD_TYPE=Release
-  cmake --build "build/$ABI" --target chiaki-jni
+  cmake --build "build/$ABI" --target chiaki-jni vit-uvc
   mkdir -p "out/jniLibs/$ABI"
   "$STRIP" -o "out/jniLibs/$ABI/libchiaki-jni.so" "build/$ABI/libchiaki-jni.so"
+  "$STRIP" -o "out/jniLibs/$ABI/libvit-uvc.so" "build/$ABI/libvit-uvc.so"
 done
 
 if [ -n "${VIT_CORE_DIR:-}" ]; then

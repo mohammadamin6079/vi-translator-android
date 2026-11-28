@@ -63,6 +63,14 @@ class Prefs(ctx: Context) {
         get() = p.getBoolean("stream_low_latency", false)
         set(v) = p.edit().putBoolean("stream_low_latency", v).apply()
 
+    /**
+     * how the capture card is read (CardStream.DRIVER_*): "auto" (as a camera when Android offers it,
+     * else with the app's USB video driver), "camera" or "usb"
+     */
+    var cardDriver: String
+        get() = p.getString("card_driver", "auto") ?: "auto"
+        set(v) = p.edit().putString("card_driver", v).apply()
+
     /** the capture card's 4K picture (else 1080p, as the desktop's 4K switch) */
     var card4k: Boolean
         get() = p.getBoolean("card_4k", false)
