@@ -62,7 +62,7 @@ class UvcStream(
     var frames = 0L
         private set
 
-    /** the mode in use, once streaming ("MJPEG 1920x1080@60") */
+    /** the mode in use, once streaming ("MJPEG 1920x1080@60"), and the better ones that didn't work before it ("MJPEG 1280x720@60 (MJPEG 1920x1080@30: no frame)") */
     @Volatile
     var size: String? = null
         private set
@@ -172,6 +172,8 @@ class UvcStream(
         val m = mode ?: return
         if (stopped || reported == m) return
         reported = m
+        size = if (tried.isEmpty()) m.toString() else "$m (${tried.joinToString("; ")})"
+        Log.i(TAG, "first frame: $size")
         listener(CardStream.State.STREAMING, null)
     }
 
