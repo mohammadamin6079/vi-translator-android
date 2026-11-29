@@ -506,6 +506,9 @@ class PagesPanel(h: Host) : Panel(h) {
         val dialogue = k.switch(T("Dialogue and subtitles"), true) {}.apply { isEnabled = false }
         card.addView(dialogue)
         card.addView(k.muted(T("Always translated."), small = true))
+        card.addView(k.switch(T("Read taller subtitle stacks"), cfg.tallStacks()) { cfg.setTallStacks(it) }.apply {
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) }
+        })
         // the switches under their headings
         for ((heading, title) in contentGroups()) {
             val under = groups.filter { it.optString("group") == heading }
