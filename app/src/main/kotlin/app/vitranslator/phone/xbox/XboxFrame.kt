@@ -2,6 +2,7 @@ package app.vitranslator.phone.xbox
 
 import android.graphics.Rect
 import app.vitranslator.phone.read.Frame
+import app.vitranslator.phone.read.Levels
 import app.vitranslator.phone.read.Snapshot
 import app.vitranslator.phone.read.YuvSnapshot
 import org.webrtc.VideoFrame
@@ -9,9 +10,10 @@ import org.webrtc.VideoFrame
 /**
  * A frame of the Xbox stream, as WebRTC decoded it (a GPU texture with the phone's decoder). The
  * planes are made (I420) and copied only when the reader takes the frame; the colours are
- * converted later, on the reading thread, as the PS5's are (YuvSnapshot).
+ * converted later, on the reading thread, as the PS5's are (YuvSnapshot), with the stream's own
+ * [levels] (measured on its frames: the Xbox's picture isn't the PS5's).
  */
-class XboxFrame(private val frame: VideoFrame) : Frame {
+class XboxFrame(private val frame: VideoFrame, private val levels: Levels) : Frame {
     override fun snapshot(): Snapshot {
         val i420 = frame.buffer.toI420() ?: throw IllegalStateException("no I420 picture")
         try {
@@ -21,6 +23,7 @@ class XboxFrame(private val frame: VideoFrame) : Frame {
                 Rect(0, 0, w, h),
                 bytes(i420.dataY, i420.strideY * h), i420.strideY, 1,
                 bytes(i420.dataU, i420.strideU * ((h + 1) / 2)), bytes(i420.dataV, i420.strideV * ((h + 1) / 2)), i420.strideU, 1,
+                levels,
             )
         } finally {
             i420.release()
@@ -38,7 +41,7 @@ class XboxFrame(private val frame: VideoFrame) : Frame {
         } catch (e: RuntimeException) {
             null
         }
-        done(i420?.let { I420Snapshot(it) })
+        done(i420?.let { I420Snapshot(it, levels) })
     }
 
     private fun bytes(b: java.nio.ByteBuffer, size: Int): ByteArray {
@@ -49,7 +52,7 @@ class XboxFrame(private val frame: VideoFrame) : Frame {
 }
 
 /** WebRTC's I420 picture to RGBA, row by row from its own buffers (released once converted). */
-class I420Snapshot(private val i420: VideoFrame.I420Buffer) : Snapshot {
+class I420Snapshot(private val i420: VideoFrame.I420Buffer, private val levels: Levels) : Snapshot {
     override val width: Int = i420.width
     override val height: Int = i420.height
 
@@ -80,9 +83,12 @@ class I420Snapshot(private val i420: VideoFrame.I420Buffer) : Snapshot {
                     i += 4
                 }
             }
+            levels.apply(out, w, h)
             return out
         } finally {
             i420.release()
         }
     }
+
+    override fun levels() = levels.shown
 }

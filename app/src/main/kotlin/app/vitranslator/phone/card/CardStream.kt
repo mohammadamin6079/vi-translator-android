@@ -14,6 +14,7 @@ import android.util.Log
 import android.util.Size
 import app.vitranslator.phone.BuildConfig
 import app.vitranslator.phone.ps.GlFrames
+import app.vitranslator.phone.read.Levels
 import app.vitranslator.phone.read.Reader
 import app.vitranslator.phone.ui.T
 
@@ -190,7 +191,7 @@ class CardStream(private val ctx: Context, private val reader: Reader, private v
         }
         size = "${pick.width}x${pick.height}"
         Log.i(TAG, "card $id: $size of ${sizes.joinToString { "${it.width}x${it.height}" }}")
-        val frames = GlFrames(pick.width, pick.height) { frame ->
+        val frames = GlFrames(pick.width, pick.height, levels = Levels.card()) { frame ->
             // (the first frame: streaming now; until then it's only open)
             if (this.frames++ == 0L) handler.post { if (!stopped && uvc == null) listener(State.STREAMING, null) }
             try {

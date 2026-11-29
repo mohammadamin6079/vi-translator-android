@@ -42,6 +42,11 @@ class Reader(private val core: Core) {
     var frameSize = ""
         private set
 
+    /** The stream's black and white the last frame was stretched from (Levels), e.g. "32-228"; "" when none. */
+    @Volatile
+    var levels = ""
+        private set
+
     /** The last frame read, whole (RGBA, width, height): what a snapshot translates. */
     @Volatile
     var last: Triple<ByteArray, Int, Int>? = null
@@ -122,6 +127,7 @@ class Reader(private val core: Core) {
                 frameSize = "${snap.width}x${snap.height}"
                 val rgba = snap.rgba()
                 last = Triple(rgba, snap.width, snap.height)
+                levels = snap.levels()
                 if (!livePreview) preview?.let { show -> if (opts.threaded) previewLater(rgba, snap.width, snap.height, show) else small(rgba, snap.width, snap.height)?.let { shown++; show(it) } }
                 val wait = core.processFrame(rgba, snap.width, snap.height)
                 lastMs = SystemClock.elapsedRealtime() - start

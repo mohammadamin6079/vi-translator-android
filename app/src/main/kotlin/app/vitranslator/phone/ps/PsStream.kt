@@ -13,6 +13,7 @@ import app.vitranslator.phone.ps.chiaki.RumbleEvent
 import app.vitranslator.phone.ps.chiaki.Session
 import app.vitranslator.phone.ps.chiaki.VideoFPSPreset
 import app.vitranslator.phone.ps.chiaki.VideoResolutionPreset
+import app.vitranslator.phone.read.Levels
 import app.vitranslator.phone.read.Reader
 import app.vitranslator.phone.read.StreamOptions
 import app.vitranslator.phone.read.StreamStats
@@ -63,7 +64,7 @@ class PsStream(
     fun start(resolution: VideoResolutionPreset = VideoResolutionPreset.RES_1080P, options: StreamOptions = StreamOptions()) {
         val profile = profile(resolution, options)
         // (through the GPU: the decoder's own buffers can't be read by the CPU on every phone, see GlFrames)
-        val glFrames = GlFrames(profile.width, profile.height, options.threaded) { frame ->
+        val glFrames = GlFrames(profile.width, profile.height, options.threaded, Levels.ps5()) { frame ->
             this.frames++
             try {
                 reader.offer(frame)

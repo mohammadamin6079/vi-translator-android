@@ -15,6 +15,7 @@ import app.vitranslator.core.xboxIsHandshakeAck
 import app.vitranslator.core.xboxKeyframeRequest
 import app.vitranslator.core.xboxMetadata
 import app.vitranslator.core.xboxStereo
+import app.vitranslator.phone.read.Levels
 import app.vitranslator.phone.read.Reader
 import app.vitranslator.phone.read.StreamOptions
 import app.vitranslator.phone.read.StreamStats
@@ -88,6 +89,9 @@ class XboxStream(
     private var factory: PeerConnectionFactory? = null
     private var pc: PeerConnection? = null
     private var video: VideoTrack? = null
+
+    /** The picture's black and white, measured on its frames (not the PS5's: see Levels). */
+    private val levels = Levels.xbox()
     private val channels = HashMap<String, DataChannel>()
     private var cv = 0
     private var inputSeq = 0
@@ -473,7 +477,7 @@ class XboxStream(
                             listener.onState(State.STREAMING, null)
                         }
                         try {
-                            reader.offer(XboxFrame(frame))
+                            reader.offer(XboxFrame(frame, levels))
                         } catch (e: Throwable) {
                             Log.w(TAG, "frame", e)
                         }

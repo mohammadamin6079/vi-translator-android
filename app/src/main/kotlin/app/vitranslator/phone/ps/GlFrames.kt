@@ -14,6 +14,7 @@ import android.os.HandlerThread
 import android.util.Log
 import android.view.Surface
 import app.vitranslator.phone.read.Frame
+import app.vitranslator.phone.read.Levels
 import app.vitranslator.phone.read.Snapshot
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -37,6 +38,8 @@ class GlFrames(
     private val width: Int,
     private val height: Int,
     private val threaded: Boolean = false,
+    /** The stream's black and white, stretched to the HDMI picture's on the reading thread ([Levels]). */
+    private val levels: Levels = Levels.none(),
     private val onFrame: (Frame) -> Unit,
 ) {
     private val thread = HandlerThread("ps-gl").apply { start() }
@@ -204,7 +207,8 @@ class GlFrames(
         return object : Snapshot {
             override val width = w
             override val height = h
-            override fun rgba() = out
+            override fun rgba() = out.also { levels.apply(it, w, h) }
+            override fun levels() = levels.shown
         }
     }
 
@@ -318,10 +322,8 @@ class GlFrames(
             }
         """
 
-        // The GPU turns the decoder's YUV into RGB (limited range to full). Then the studio levels are
-        // stretched once more, as YuvSnapshot does: the PS5's Remote Play picture comes out with blacks
-        // at ~32 and whites at ~228 where its HDMI picture has ~15 and ~248, and the game pages' colour
-        // checks are tuned on the HDMI picture (GTA VI's pause menu isn't recognised without this).
+        // The GPU turns the decoder's YUV into RGB (limited range to full); the stream's own levels are
+        // stretched afterwards, on the reading thread ([Levels]: the PS5's, the Xbox's and a capture card's differ).
         private const val FRAGMENT = """
             #extension GL_OES_EGL_image_external : require
             precision mediump float;
@@ -329,7 +331,7 @@ class GlFrames(
             varying vec2 uv;
             void main() {
                 vec3 c = texture2D(picture, uv).rgb;
-                gl_FragColor = vec4(clamp((c - 16.0 / 255.0) * (255.0 / 219.0), 0.0, 1.0), 1.0);
+                gl_FragColor = vec4(c, 1.0);
             }
         """
     }
