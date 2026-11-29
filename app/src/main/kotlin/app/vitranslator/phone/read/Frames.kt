@@ -35,6 +35,9 @@ interface Snapshot {
 
     /** The picture as RGBA, 4 bytes a pixel, row after row. */
     fun rgba(): ByteArray
+
+    /** The black and white the picture was stretched from ([Levels.shown]), once [rgba] made it; "" when none. */
+    fun levels(): String = ""
 }
 
 /** A frame the Xbox player was copied into (ARGB_8888: RGBA in memory). */
@@ -58,7 +61,7 @@ class BitmapFrame(private val bitmap: Bitmap) : Frame {
  * A frame from the PS5's video decoder (YUV 4:2:0, as the decoder wrote it into the ImageReader).
  * The planes are copied as they are; the colours are converted later, off the decoder's way.
  */
-class YuvFrame(private val image: Image) : Frame {
+class YuvFrame(private val image: Image, private val levels: Levels = Levels.ps5()) : Frame {
     override fun snapshot(): Snapshot {
         // (the decoder's buffers may be a little bigger than the picture, 1088 rows for 1080: its crop is the picture)
         val pic = image.cropRect.takeIf { !it.isEmpty } ?: Rect(0, 0, image.width, image.height)
@@ -67,6 +70,7 @@ class YuvFrame(private val image: Image) : Frame {
             pic,
             bytes(p[0].buffer), p[0].rowStride, p[0].pixelStride,
             bytes(p[1].buffer), bytes(p[2].buffer), p[1].rowStride, p[1].pixelStride,
+            levels,
         )
     }
 
@@ -86,16 +90,14 @@ class YuvSnapshot(
     private val v: ByteArray,
     private val cRow: Int,
     private val cPix: Int,
+    private val levels: Levels,
 ) : Snapshot {
     override val width get() = pic.width()
     override val height get() = pic.height()
 
     /**
-     * BT.709 limited range (the PS5's HD stream) to RGBA, then studio levels (16–235) stretched to
-     * full (0–255): the PS5's Remote Play picture carries them (its blacks come out at ~32 and whites
-     * at ~228, where the console's HDMI picture has ~15 and ~248), and the game pages' colour checks
-     * are tuned on the HDMI picture (GTA VI's pause menu isn't recognised without this). Measured on
-     * a real PS5 stream (the Android TV app's test).
+     * BT.709 limited range (an HD stream's) to RGBA, then the stream's own black and white stretched
+     * to the HDMI picture's ([Levels]: the game pages' colour checks are tuned on that picture).
      */
     override fun rgba(): ByteArray {
         val w = width
@@ -111,21 +113,23 @@ class YuvSnapshot(
                 i += 4
             }
         }
+        levels.apply(out, w, h)
         return out
     }
 
+    override fun levels() = levels.shown
+
     companion object {
-        /** One pixel's Y, U, V (0..255) as RGBA at out[i]. */
+        /** One pixel's Y, U, V (0..255) as RGBA at out[i]: BT.709, limited range (16-235) to full. */
         @Suppress("NOTHING_TO_INLINE")
         inline fun pixel(out: ByteArray, i: Int, y: Int, u: Int, v: Int) {
-            val yy = (y - 16).coerceAtLeast(0)
             val uu = u - 128
             val vv = v - 128
-            // (fixed point, x1024: BT.709's factors times 255/219, less 16 x 255/219 for the levels)
-            val c = 1388 * yy - 19076
-            out[i] = ((c + 2138 * vv) shr 10).coerceIn(0, 255).toByte()
-            out[i + 1] = ((c - 254 * uu - 636 * vv) shr 10).coerceIn(0, 255).toByte()
-            out[i + 2] = ((c + 2519 * uu) shr 10).coerceIn(0, 255).toByte()
+            // (fixed point, x1024, rounded)
+            val c = 1192 * (y - 16).coerceAtLeast(0) + 512
+            out[i] = ((c + 1836 * vv) shr 10).coerceIn(0, 255).toByte()
+            out[i + 1] = ((c - 218 * uu - 546 * vv) shr 10).coerceIn(0, 255).toByte()
+            out[i + 2] = ((c + 2163 * uu) shr 10).coerceIn(0, 255).toByte()
             out[i + 3] = -1
         }
     }

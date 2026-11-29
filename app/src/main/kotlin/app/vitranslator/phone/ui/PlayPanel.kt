@@ -210,7 +210,7 @@ class PlayPanel(h: Host) : Panel(h) {
         // (the TVs' online dots: asked again every few seconds)
         if (++ticks % 3 == 0) listTvs()
         val r = App.reader
-        stats.text = if (r != null && Live.state == Live.State.READING) T("{n} read · {ms} ms", "n" to r.read, "ms" to r.lastMs) else ""
+        stats.text = if (r != null && Live.state == Live.State.READING) T("{n} read · {ms} ms", "n" to r.read, "ms" to r.lastMs) + r.levels.let { if (it.isEmpty()) "" else " · $it" } else ""
         stats.visibility = if (stats.text.isEmpty() || !cfg.bool("fps_badge", false)) View.GONE else View.VISIBLE
         val ss = App.streamStats
         streamLine.text = if (ss != null && r != null && Live.state == Live.State.READING) ss.line(android.os.SystemClock.elapsedRealtime(), r.shown) else ""
