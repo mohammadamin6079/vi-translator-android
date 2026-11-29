@@ -112,6 +112,17 @@ class Cfg(private val core: Core) {
         touched("profile_opts")
     }
 
+    /** "Read taller subtitle stacks": the subtitles' lines stacked up high, read up from their bottom line (the
+     *  core's tall_stacks; on unless set). Off: only the subtitles area's own height. Saved like the look. */
+    fun tallStacks() = profileOpts().optJSONObject("more")?.optBoolean(TALL, true) ?: true
+
+    fun setTallStacks(on: Boolean) {
+        val o = profileOpts()
+        (o.optJSONObject("more") ?: JSONObject().also { o.put("more", it) }).put(TALL, on)
+        setShown("page", TALL, on)
+        touched("profile_opts")
+    }
+
     /** How an area's translation comes on screen (the core's AreaFx; the desktop's AS.fxOf), kept by area id
      *  for every profile, built-in ones too. */
     fun fxOf(id: String): JSONObject {
@@ -212,6 +223,7 @@ class Cfg(private val core: Core) {
     companion object {
         const val COVER = "translation_cover"
         const val FOLLOW = "translation_follow"
+        const val TALL = "subtitle_tall"
         fun clone(o: JSONObject): JSONObject = JSONObject(o.toString())
         fun clone(a: JSONArray): JSONArray = JSONArray(a.toString())
 
