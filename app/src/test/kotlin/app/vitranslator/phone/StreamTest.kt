@@ -2,6 +2,7 @@ package app.vitranslator.phone
 
 import app.vitranslator.phone.read.StreamOptions
 import app.vitranslator.phone.read.StreamStats
+import app.vitranslator.phone.read.XboxAuto
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,13 +33,44 @@ class StreamTest {
         assertEquals(8000, o.bitrateKbps)
     }
 
-    /** The phone's own defaults: the PS5 at 30 fps and 720p, the Xbox at 1080p (a resolution still 0: not given by the app yet). */
+    /** The phone's own defaults: the PS5 at 30 fps and 720p, the Xbox Automatic (1080p by default here; a resolution still 0: not given by the app yet). */
     @Test
     fun thePhonesDefaults() {
         val o = StreamOptions.from(JSONObject("""{"stream_fps":0,"ps5_resolution":0,"xbox_resolution":0}"""))
         assertEquals(listOf(30, 720, 1080), listOf(o.fps, o.psResolution, o.xboxResolution))
         val p = StreamOptions.from(JSONObject("""{"stream_fps":60,"ps5_resolution":1080,"xbox_resolution":720}"""))
         assertEquals(listOf(60, 1080, 720), listOf(p.fps, p.psResolution, p.xboxResolution))
+    }
+
+    /** The Xbox's Automatic (the default, also for 0 or nonsense): this phone's height; a choice of the player's is kept. */
+    @Test
+    fun theXboxAutomaticIsThisPhonesHeight() {
+        for (v in listOf("1", "0", "4", "null")) {
+            val c = JSONObject("""{"xbox_resolution":$v}""")
+            assertEquals(v, StreamOptions.XBOX_AUTO, StreamOptions.xboxChoice(c))
+            assertEquals(v, 720, StreamOptions.from(c, xboxAutoHeight = 720).xboxResolution)
+            assertEquals(v, 1080, StreamOptions.from(c, xboxAutoHeight = 1080).xboxResolution)
+        }
+        assertEquals(StreamOptions.XBOX_AUTO, StreamOptions.xboxChoice(JSONObject()))
+        for (h in listOf(720, 1080)) {
+            val c = JSONObject("""{"xbox_resolution":$h}""")
+            assertEquals(h, StreamOptions.xboxChoice(c))
+            assertEquals(h, StreamOptions.from(c, xboxAutoHeight = 720).xboxResolution)
+            assertEquals(h, StreamOptions.from(c, xboxAutoHeight = 1080).xboxResolution)
+        }
+    }
+
+    /** Automatic's height: 1080p with a media performance class (S24 Ultra) or an Android 12+ phone with 6 GB; else 720p (P30: Android 10). */
+    @Test
+    fun theXboxAutomaticsRule() {
+        val gb = 1024L * 1024 * 1024
+        assertEquals("Galaxy S24 Ultra", 1080, XboxAuto.height(sdk = 34, performanceClass = 34, totalRamBytes = 11 * gb))
+        assertEquals("Huawei P30 (Android 10, 6 GB)", 720, XboxAuto.height(sdk = 29, performanceClass = 0, totalRamBytes = 5_600_000_000L))
+        assertEquals("a performance class without the memory", 1080, XboxAuto.height(sdk = 31, performanceClass = 31, totalRamBytes = 4 * gb))
+        assertEquals("Android 12, 6 GB", 1080, XboxAuto.height(sdk = 31, performanceClass = 0, totalRamBytes = 5_600_000_000L))
+        assertEquals("Android 13, 4 GB", 720, XboxAuto.height(sdk = 33, performanceClass = 0, totalRamBytes = 3_700_000_000L))
+        assertEquals("Android 11, 12 GB", 720, XboxAuto.height(sdk = 30, performanceClass = 0, totalRamBytes = 12 * gb))
+        assertEquals("memory unknown", 720, XboxAuto.height(sdk = 34, performanceClass = 0, totalRamBytes = 0))
     }
 
     @Test

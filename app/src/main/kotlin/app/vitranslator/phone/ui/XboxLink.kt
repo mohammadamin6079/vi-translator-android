@@ -11,6 +11,7 @@ import app.vitranslator.core.XboxException
 import app.vitranslator.phone.Prefs
 import app.vitranslator.phone.R
 import app.vitranslator.phone.read.StreamOptions
+import app.vitranslator.phone.read.XboxAuto
 import app.vitranslator.phone.xbox.XboxActivity
 import app.vitranslator.phone.xbox.XboxAuth
 import app.vitranslator.phone.xbox.XboxConsole
@@ -55,7 +56,7 @@ class XboxLink(private val h: Host, private val redraw: () -> Unit) {
             val saved = XboxConsole.saved(h.act)
             into.addView(step(1, T("Sign in to Microsoft"), signed, true, signInStep(signed)))
             into.addView(step(2, T("Choose your Xbox"), signed && saved != null && !choosing, signed, consoleStep(saved)))
-            into.addView(k.field(T("Stream quality"), k.select(listOf("1080" to "1080p", "720" to "720p"), StreamOptions.resolution(h.cfg.c, "xbox_resolution", StreamOptions.XBOX_DEFAULT_RESOLUTION).toString()) {
+            into.addView(k.field(T("Stream quality"), k.select(listOf(StreamOptions.XBOX_AUTO.toString() to T("Automatic") + " (" + XboxAuto.height(h.act) + "p)", "1080" to "1080p", "720" to "720p"), StreamOptions.xboxChoice(h.cfg.c).toString()) {
                 h.cfg.put("xbox_resolution", it.toInt())
                 redraw()
             },

@@ -148,7 +148,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
                     (0 until (c.optJSONArray("profiles")?.length() ?: 0)).map { c.getJSONArray("profiles").getJSONObject(it) }
                 val game = profile.firstOrNull { it.optString("id") == c.optString("profile") }?.optString("game")?.ifEmpty { null } ?: "gta6"
                 core.prepare(game, c.optString("target_lang").ifEmpty { "ar" })
-                streamOptions = app.vitranslator.phone.read.StreamOptions.from(c, prefs.streamLowLatency)
+                streamOptions = app.vitranslator.phone.read.StreamOptions.from(c, prefs.streamLowLatency, app.vitranslator.phone.read.XboxAuto.height(this))
                 core.startServer()
             } catch (e: Exception) {
                 Log.e(TAG, "core", e)
