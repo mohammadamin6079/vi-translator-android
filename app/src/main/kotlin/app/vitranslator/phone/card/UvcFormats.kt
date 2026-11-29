@@ -139,10 +139,12 @@ object UvcFormats {
     }
 
     /**
-     * The modes to try, best first (the next is tried when one doesn't start or sends nothing): as
-     * the camera's choice (CardStream.best), the largest picture up to 1920x1080 (or with [big] up to
-     * 3840x2160; larger ones count less), then the highest rate up to 60, then MJPEG before the
-     * uncompressed ones (a card sends those at full rate only on a fast USB link). Up to [most].
+     * The modes to try, best first (the next is tried when one doesn't start or sends nothing).
+     * First MJPEG from 1280x720 up to 1920x1080 (or with [big] up to 3840x2160), what cards send at
+     * full rate over any USB link and what other USB camera apps read them with (MJPEG 1920x1080,
+     * then 1280x720); then the uncompressed ones in that range at 25 fps or more (they need a fast
+     * USB link); then the rest. In each: the largest picture (larger than the limit counts less),
+     * then the highest rate up to 60, then MJPEG. Up to [most].
      */
     fun candidates(formats: List<Format>, big: Boolean, most: Int = 8): List<Mode> {
         val limit = if (big) 3840L * 2160 else 1920L * 1080
@@ -154,12 +156,24 @@ object UvcFormats {
                 for (fps in fr.fps.ifEmpty { listOf(0) }) {
                     val rate = if (fps == 0) 30 else fps.coerceAtMost(60)
                     val kindScore = if (kind == Kind.MJPEG) 2 else 1
-                    modes.add(Mode(kind, fr.width, fr.height, fps) to (sizeScore * 1000 + rate * 10L + kindScore))
+                    val inRange = fr.area in MIN_AREA..limit
+                    val tier = when {
+                        inRange && kind == Kind.MJPEG -> 2
+                        inRange && rate >= 25 -> 1
+                        else -> 0
+                    }
+                    modes.add(Mode(kind, fr.width, fr.height, fps) to (tier * TIER + sizeScore * 1000 + rate * 10L + kindScore))
                 }
             }
         }
         return modes.sortedByDescending { it.second }.map { it.first }.distinct().take(most)
     }
+
+    /** 1280x720: smaller pictures are tried last */
+    private const val MIN_AREA = 1280L * 720
+
+    /** (above any size score: 8K's area times 1000, and the rate) */
+    private const val TIER = 1_000_000_000_000_000L
 
     /** the card's formats in a line, for the log and a report ("MJPEG 1920x1080@60,30 ...; YUY2 ...") */
     fun describe(formats: List<Format>): String = formats.joinToString("; ") { f ->

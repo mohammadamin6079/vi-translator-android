@@ -102,11 +102,13 @@ class UvcStream(
         modes = UvcFormats.candidates(formats, big)
         modeAt = 0
         startedAny = false
+        tried.clear()
         if (modes.isEmpty()) {
             val has = formats.joinToString { it.name }.ifEmpty { "-" }
             return fail(T("the capture card sends no picture the app can read (MJPEG, YUY2 or NV12; it has: {formats})", "formats" to has))
         }
         val h = UvcNative.open(c.fileDescriptor)
+        Log.i(TAG, "open: ${if (h <= 0) UvcNative.errorName(h.toInt()) else "ok"}; modes to try: ${modes.joinToString()}")
         if (h <= 0) return fail(T("the capture card could not be opened over USB: {error}", "error" to UvcNative.errorName(h.toInt())))
         handle = h
         tryNext()
@@ -126,15 +128,17 @@ class UvcStream(
                 mode = m
                 size = m.toString()
                 Log.i(TAG, "streaming $m")
+                listener(CardStream.State.WAITING, T("Waiting for the capture card's picture ({mode}, the app's USB video driver)…", "mode" to m))
                 val startedAt = SystemClock.elapsedRealtime()
                 handler.postDelayed({ checkFrames(m, startedAt) }, FIRST_FRAME_MS)
                 return
             }
             Log.w(TAG, "$m: ${UvcNative.errorName(r)}")
+            tried += "$m: ${UvcNative.errorName(r)}"
         }
         fail(
-            if (startedAny) T("the capture card sends no picture: is the console on, and its HDMI plugged into the card's HDMI in?")
-            else T("the capture card didn't start in any of its modes ({modes})", "modes" to modes.joinToString()),
+            if (startedAny) T("the app's USB video driver got no picture from the capture card ({modes}): is the console on, and its HDMI plugged into the card's HDMI in?", "modes" to tried.joinToString("; "))
+            else T("the capture card didn't start in any of its modes ({modes})", "modes" to tried.joinToString("; ")),
         )
     }
 
@@ -145,6 +149,7 @@ class UvcStream(
         val last = lastFrameAt
         if (last == 0L) {
             Log.w(TAG, "$m: no frame in ${now - startedAt} ms")
+            tried += "$m: " + T("no frame")
             tryNext()
             return
         }
@@ -167,6 +172,9 @@ class UvcStream(
 
     /** a mode started without an error (and none sent a frame: the card has no picture, not a mode it can't send) */
     private var startedAny = false
+
+    /** the modes tried, and how each went, for the message when none works */
+    private val tried = mutableListOf<String>()
 
     /** Lets the card go (stream, libusb, the USB connection), on the driver's thread. */
     private fun release() {

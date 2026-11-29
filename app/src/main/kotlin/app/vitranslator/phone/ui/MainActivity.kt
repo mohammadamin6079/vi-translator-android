@@ -410,7 +410,8 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
         val (txt, color) = when (Live.state) {
             Live.State.IDLE -> (coreStatus ?: T("Ready")) to k.muted
             Live.State.STARTING -> T("Starting…") to k.warn
-            Live.State.CONNECTING -> T("Connecting to the PS5…") to k.warn
+            // (the card: what's being tried shows on the Play page's picture)
+            Live.State.CONNECTING -> (if (Prefs(this).console == "card") T("Opening the capture card…") else T("Connecting to the PS5…")) to k.warn
             Live.State.READING -> when {
                 Live.cantDisplay -> T("The PS5 is showing something Remote Play can't stream") to k.ok
                 Live.xboxHome -> T("Paused while the Xbox shows Home (so the game keeps HDR and Atmos)") to k.warn
