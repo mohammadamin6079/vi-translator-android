@@ -16,6 +16,9 @@
     <!-- a USB capture card, which the phone lists as an external camera -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- the capture card's sound (a USB sound device, which Android reads as a microphone), played on the phone -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- updates from the app's releases: Android's installer asks to confirm each one -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -81,7 +84,7 @@
         <service
             android:name=".run.TranslateService"
             android:exported="false"
-            android:foregroundServiceType="specialUse|mediaProjection|camera">
+            android:foregroundServiceType="specialUse|mediaProjection|camera|microphone">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps a PS Remote Play stream of the user's own console and the home-network page for the user's TV alive while the screen is off, to translate game subtitles live" />

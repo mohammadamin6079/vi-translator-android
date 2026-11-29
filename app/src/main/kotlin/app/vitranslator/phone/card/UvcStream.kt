@@ -35,6 +35,10 @@ class UvcStream(
     private val listener: (CardStream.State, String?) -> Unit,
 ) {
     private val thread = HandlerThread("uvc").apply { start() }
+
+    init {
+        reader.livePreview = true
+    }
     private val handler = Handler(thread.looper)
     private val usb = ctx.getSystemService(UsbManager::class.java)
 
@@ -72,7 +76,10 @@ class UvcStream(
             if (first) handler.post { streaming() }
             val kind = UvcFormats.Kind.entries.firstOrNull { it.code == format } ?: return
             try {
-                reader.offer(UvcFrame(data, kind, width, height))
+                val f = UvcFrame(data, kind, width, height)
+                // (the preview at the card's own pace, not only the frames read, a few a second)
+                reader.offerPreview { f.snapshot().let { s -> { s.preview() } } }
+                reader.offer(f)
             } catch (e: RuntimeException) {
                 Log.w(TAG, "frame", e)
             }

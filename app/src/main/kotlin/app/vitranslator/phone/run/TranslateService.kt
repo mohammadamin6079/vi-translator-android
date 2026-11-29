@@ -60,6 +60,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
     private var homeWatch: XboxHomeWatch? = null
     private var homeThread: Thread? = null
     private var card: app.vitranslator.phone.card.CardStream? = null
+    private var cardAudio: app.vitranslator.phone.card.CardAudio? = null
     private var source: Source? = null
     /** the Remote Play stream's options (the core's Streaming settings), read as translating starts */
     @Volatile
@@ -117,6 +118,10 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
             if (projecting) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             // (the capture card is a camera: reading it with the screen off needs this type)
             if (camera && Build.VERSION.SDK_INT >= 30) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            // (and its sound, read as a microphone: only with the permission, else Android refuses the type)
+            if (camera && Build.VERSION.SDK_INT >= 30 && Prefs(this).cardSound && app.vitranslator.phone.card.CardAudio.allowed(this)) {
+                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
             startForeground(NOTIFICATION, n, type)
         } else {
             startForeground(NOTIFICATION, n)
@@ -200,6 +205,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
                 }
             }
         }.also { it.start(prefs.card4k, prefs.cardDriver) }
+        if (prefs.cardSound) cardAudio = app.vitranslator.phone.card.CardAudio(this).also { it.start() }
     }
 
     private fun startXbox(prefs: Prefs) {
@@ -381,6 +387,8 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
         xbox = null
         card?.stop()
         card = null
+        cardAudio?.stop()
+        cardAudio = null
         source = null
         App.reader?.close()
         App.reader = null
