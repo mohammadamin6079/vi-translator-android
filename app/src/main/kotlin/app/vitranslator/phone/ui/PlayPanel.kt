@@ -368,10 +368,19 @@ class PlayPanel(h: Host) : Panel(h) {
             "ps5" -> TranslateService.start(h.act, TranslateService.Source.PS5)
             "xbox" -> if (Prefs(h.act).xboxWebPlayer) XboxActivity.open(h.act) else TranslateService.start(h.act, TranslateService.Source.XBOX)
             // (the card is a camera to Android: its permission first, then MainActivity starts it)
-            "card" -> if (h.act.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                TranslateService.start(h.act, TranslateService.Source.CARD)
-            } else {
-                h.act.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), MainActivity.ASK_CAMERA)
+            // (and the microphone's for its sound, asked once with it: without it, the picture alone)
+            "card" -> {
+                val ask = listOfNotNull(
+                    android.Manifest.permission.CAMERA.takeIf { h.act.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED },
+                    android.Manifest.permission.RECORD_AUDIO.takeIf {
+                        Prefs(h.act).cardSound && !Prefs(h.act).cardSoundAsked && h.act.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    },
+                )
+                if (ask.isEmpty()) TranslateService.start(h.act, TranslateService.Source.CARD)
+                else {
+                    if (android.Manifest.permission.RECORD_AUDIO in ask) Prefs(h.act).cardSoundAsked = true
+                    h.act.requestPermissions(ask.toTypedArray(), MainActivity.ASK_CAMERA)
+                }
             }
             else -> h.go("source")
         }

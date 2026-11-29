@@ -132,6 +132,13 @@ class SourcePanel(h: Host) : Panel(h) {
             T("Automatic is right for most phones. Choose the app's USB driver if the card is listed as a camera but shows no picture.")))
         add(k.check(T("4K picture"), Prefs(h.act).card4k) { Prefs(h.act).card4k = it })
         add(k.muted(T("Off: 1080p, which is plenty for reading text and what most cards send. On: the card's largest picture, up to 4K (slower to read)."), small = true))
+        add(k.check(T("The game's sound on the phone"), Prefs(h.act).cardSound) { on ->
+            Prefs(h.act).cardSound = on
+            if (on && !app.vitranslator.phone.card.CardAudio.allowed(h.act)) {
+                h.act.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), MainActivity.ASK_MIC)
+            }
+        })
+        add(k.muted(T("Plays the card's sound on the phone's speaker or headphones. Android asks for the microphone permission for it: that's how an app hears a USB sound device. Off: the sound only goes out of the card's HDMI out."), small = true))
         add(k.gap(14))
     }
 
