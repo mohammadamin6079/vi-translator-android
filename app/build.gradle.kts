@@ -2,10 +2,11 @@ plugins {
     id("com.android.application")
 }
 
-// The version: -Pversion=1.2.3 (the release workflow passes the tag's), else 0.1.0. The version
-// code grows with it (1.2.3 -> 10203), so a newer release always installs over an older one.
-val appVersion = (findProperty("version") as String?)?.takeIf { it != "unspecified" } ?: "0.1.0"
-val appVersionCode = appVersion.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
+// The version: -Pversion=1.2.3 (the release workflow passes the tag's), else "dev" (a development
+// build: the app shows "vdev" and never offers itself an update). The version code grows with it
+// (1.2.3 -> 10203), so a newer release always installs over an older one; a dev build's is 1.
+val appVersion = (findProperty("version") as String?)?.takeIf { it != "unspecified" } ?: "dev"
+val appVersionCode = if (appVersion == "dev") 1 else appVersion.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
 
 // Release signing, from the environment (the release workflow sets these from the repository's
 // secrets): the keystore's path, its password, the key's alias and the key's password.

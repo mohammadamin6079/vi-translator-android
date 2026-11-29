@@ -164,7 +164,7 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
             background = k.round(Color.TRANSPARENT, 10)
             layoutParams = LinearLayout.LayoutParams(k.dp(36), k.dp(36))
         }
-        val version = k.text("v" + Updater.current(this), k.base - 2.5f, k.muted, k.bold).apply { textDirection = View.TEXT_DIRECTION_LTR }
+        val version = k.text(Updater.current(this).let { if (it == "dev") it else "v$it" }, k.base - 2.5f, k.muted, k.bold).apply { textDirection = View.TEXT_DIRECTION_LTR }
         val brand = k.column(k.text("VI Translator", k.base + 1.5f, k.text, k.heavy), version)
         savedLabel = k.text("", k.base - 2.5f, k.muted)
         val globe = k.iconButton(R.drawable.ic_globe, T("App language")) { pickLanguage() }
