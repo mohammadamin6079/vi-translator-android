@@ -15,6 +15,7 @@ import android.util.Size
 import app.vitranslator.phone.BuildConfig
 import app.vitranslator.phone.ps.GlFrames
 import app.vitranslator.phone.read.Reader
+import app.vitranslator.phone.ui.T
 
 /**
  * A USB capture card as the picture source: the console's HDMI goes into the card (most cards pass
@@ -38,6 +39,8 @@ class CardStream(private val ctx: Context, private val reader: Reader, private v
     private var session: CameraCaptureSession? = null
     private var gl: GlFrames? = null
     private var uvc: UvcStream? = null
+    private var driver = DRIVER_AUTO
+    private var big = false
 
     @Volatile
     private var stopped = false
@@ -59,13 +62,15 @@ class CardStream(private val ctx: Context, private val reader: Reader, private v
      * that one at once; DRIVER_CAMERA: never).
      */
     fun start(big: Boolean, driver: String = DRIVER_AUTO) {
+        this.big = big
+        this.driver = driver
         if (driver == DRIVER_USB) {
             handler.post { startUsb(big) }
             return
         }
         val id = find(ctx)
         if (id != null) {
-            open(id, big)
+            handler.post { open(id, big) }
             return
         }
         // (a phone that doesn't say it has USB cameras, with a USB video device plugged in: no camera to wait for)
@@ -112,16 +117,18 @@ class CardStream(private val ctx: Context, private val reader: Reader, private v
             return
         }
         if (!UvcNative.available) {
-            listener(State.FAILED, app.vitranslator.phone.ui.T("this build has no USB video driver"))
+            listener(State.FAILED, T("this build has no USB video driver"))
             return
         }
         Log.i(TAG, "reading ${UsbCards.nameOf(d)} with the USB video driver")
+        listener(State.WAITING, T("Reading {name} with the app's USB video driver…", "name" to UsbCards.nameOf(d)))
         UsbCards.requestPermission(ctx, d) { granted ->
             if (stopped) return@requestPermission
             if (!granted) {
-                listener(State.FAILED, app.vitranslator.phone.ui.T("USB access to the capture card wasn't allowed: start again and allow it when Android asks"))
+                listener(State.FAILED, T("USB access to the capture card wasn't allowed: start again and allow it when Android asks"))
                 return@requestPermission
             }
+            if (uvc != null) return@requestPermission
             uvc = UvcStream(ctx, reader, big) { state, detail ->
                 if (state == State.STREAMING) size = uvcSize()
                 listener(state, detail)
@@ -131,8 +138,45 @@ class CardStream(private val ctx: Context, private val reader: Reader, private v
 
     private fun uvcSize() = uvc?.size
 
+    /**
+     * The card as a camera failed (it didn't open, or opened and sent no picture): with DRIVER_AUTO
+     * and the card seen over USB, the app's USB video driver is tried next; else it's said.
+     */
+    private fun cameraFailed(msg: String) {
+        if (stopped || uvc != null) return
+        closeCamera()
+        val usbCard = UsbCards.devices(ctx).any { UsbCards.isVideo(it) }
+        val next = driver == DRIVER_AUTO && usbCard
+        Log.w(TAG, "as a camera: $msg" + if (next) "; now the USB video driver" else "")
+        if (next) startUsb(big) else listener(State.FAILED, msg)
+    }
+
+    private fun closeCamera() {
+        try {
+            session?.close()
+        } catch (_: Exception) {
+        }
+        session = null
+        try {
+            camera?.close()
+        } catch (_: Exception) {
+        }
+        camera = null
+        gl?.stop()
+        gl = null
+        size = null
+    }
+
+    /** No frame since the camera was opened: the card sends nothing that way. */
+    private fun checkFirstFrame(c: CameraDevice) {
+        if (stopped || camera !== c || frames > 0) return
+        cameraFailed(T("the capture card opened as a camera but sent no picture: is the console on, and its HDMI plugged into the card's HDMI in? (Or choose the app's USB driver in Setup › Source.)"))
+    }
+
     @SuppressLint("MissingPermission") // (asked for before translating starts: MainActivity)
     private fun open(id: String, big: Boolean) {
+        if (stopped) return
+        listener(State.WAITING, T("Opening the capture card as a camera…"))
         val cm = ctx.getSystemService(CameraManager::class.java)
         val map = cm.getCameraCharacteristics(id).get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
         val sizes = map?.getOutputSizes(SurfaceTexture::class.java)?.toList().orEmpty()
@@ -141,13 +185,14 @@ class CardStream(private val ctx: Context, private val reader: Reader, private v
             if (d > 0) 1e9 / d else 30.0
         }
         if (pick == null) {
-            listener(State.FAILED, "the capture card offers no picture size")
+            cameraFailed(T("the capture card offers no picture size"))
             return
         }
         size = "${pick.width}x${pick.height}"
         Log.i(TAG, "card $id: $size of ${sizes.joinToString { "${it.width}x${it.height}" }}")
         val frames = GlFrames(pick.width, pick.height) { frame ->
-            this.frames++
+            // (the first frame: streaming now; until then it's only open)
+            if (this.frames++ == 0L) handler.post { if (!stopped && uvc == null) listener(State.STREAMING, null) }
             try {
                 reader.offer(frame)
             } catch (e: RuntimeException) {
@@ -157,7 +202,7 @@ class CardStream(private val ctx: Context, private val reader: Reader, private v
         val surface = if (frames.start()) frames.surface else null
         if (surface == null) {
             frames.stop()
-            listener(State.FAILED, "video: the phone's GPU could not be used")
+            listener(State.FAILED, T("video: the phone's GPU could not be used"))
             return
         }
         gl = frames
@@ -177,34 +222,36 @@ class CardStream(private val ctx: Context, private val reader: Reader, private v
                             try {
                                 val req = c.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { addTarget(surface) }
                                 s.setRepeatingRequest(req.build(), null, handler)
-                                listener(State.STREAMING, null)
+                                handler.postDelayed({ checkFirstFrame(c) }, FIRST_FRAME_MS)
                             } catch (e: Exception) {
                                 Log.w(TAG, "request", e)
-                                listener(State.FAILED, "the capture card could not start: ${e.message}")
+                                cameraFailed(T("the capture card could not start: {error}", "error" to (e.message ?: e.javaClass.simpleName)))
                             }
                         }
 
                         override fun onConfigureFailed(s: CameraCaptureSession) {
-                            listener(State.FAILED, "the capture card could not start (its picture size isn't accepted)")
+                            cameraFailed(T("the capture card could not start (its picture size isn't accepted)"))
                         }
                     }, handler)
                 }
 
                 override fun onDisconnected(c: CameraDevice) {
                     c.close()
-                    camera = null
-                    if (!stopped) listener(State.ENDED, "the capture card was unplugged")
+                    if (camera === c) camera = null
+                    if (!stopped && uvc == null) listener(State.ENDED, T("the capture card was unplugged"))
                 }
 
                 override fun onError(c: CameraDevice, error: Int) {
                     c.close()
-                    camera = null
-                    if (!stopped) listener(State.FAILED, "the capture card stopped (error $error; is another app using it?)")
+                    if (camera === c) camera = null
+                    // (before its first frame the camera way doesn't work: the USB driver, in Automatic)
+                    val msg = T("the capture card stopped (error {error}; is another app using it?)", "error" to error)
+                    if (this@CardStream.frames == 0L) cameraFailed(msg) else if (!stopped && uvc == null) listener(State.FAILED, msg)
                 }
             }, handler)
         } catch (e: Exception) {
             Log.w(TAG, "open", e)
-            listener(State.FAILED, "the capture card could not be opened: ${e.message}")
+            cameraFailed(T("the capture card could not be opened: {error}", "error" to (e.message ?: e.javaClass.simpleName)))
         }
     }
 
@@ -213,15 +260,7 @@ class CardStream(private val ctx: Context, private val reader: Reader, private v
         uvc?.stop()
         uvc = null
         handler.post {
-            try {
-                session?.close()
-            } catch (_: Exception) {
-            }
-            session = null
-            camera?.close()
-            camera = null
-            gl?.stop()
-            gl = null
+            closeCamera()
             thread.quitSafely()
         }
     }
@@ -240,6 +279,9 @@ class CardStream(private val ctx: Context, private val reader: Reader, private v
 
         /** how long a card plugged in may take to be listed as a camera */
         private const val WAIT_MS = 4000L
+
+        /** how long the card opened as a camera may take to send its first frame (then the USB driver, in Automatic) */
+        private const val FIRST_FRAME_MS = 5000L
 
         /**
          * The phone says it supports USB cameras. Only a hint: some phones list a card as a camera

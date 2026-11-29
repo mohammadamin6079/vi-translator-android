@@ -79,8 +79,10 @@ class UvcTest {
         val c = UvcFormats.candidates(UvcFormats.parse(card()), big = false)
         assertEquals(Mode(Kind.MJPEG, 1920, 1080, 60), c[0])
         assertEquals(Mode(Kind.MJPEG, 1920, 1080, 30), c[1])
-        // (then YUY2 at 1080p, slow but the same picture, before 720p; 4K, too big, last)
-        assertEquals(Mode(Kind.YUY2, 1920, 1080, 5), c[2])
+        // (then MJPEG at 720p before YUY2 at 1080p, which is only 5 fps; 4K, too big, last)
+        assertEquals(Mode(Kind.MJPEG, 1280, 720, 60), c[2])
+        assertEquals(Mode(Kind.MJPEG, 1280, 720, 30), c[3])
+        assertEquals(Mode(Kind.YUY2, 1920, 1080, 5), c[4])
         assertEquals(Mode(Kind.MJPEG, 3840, 2160, 30), c.last())
     }
 
@@ -91,13 +93,36 @@ class UvcTest {
     }
 
     @Test
-    fun mjpegIsPreferredOnlyWhenOtherwiseEqual() {
+    fun mjpegAt720pAndUpComesFirst() {
         val raw = Desc().itf(0x0E, 0x02)
-            .rawFormat(1, 1, "NV12").frame(0x05, 1, 1920, 1080, 333_333)
-            .mjpegFormat(2, 1).frame(0x07, 1, 1280, 720, 166_666)
+            .rawFormat(1, 2, "NV12").frame(0x05, 1, 1920, 1080, 333_333).frame(0x05, 2, 640, 480, 333_333)
+            .mjpegFormat(2, 2).frame(0x07, 1, 1280, 720, 166_666).frame(0x07, 2, 640, 480, 166_666)
             .bytes()
         val c = UvcFormats.candidates(UvcFormats.parse(raw), big = false)
-        assertEquals(listOf(Mode(Kind.NV12, 1920, 1080, 30), Mode(Kind.MJPEG, 1280, 720, 60)), c)
+        assertEquals(
+            listOf(Mode(Kind.MJPEG, 1280, 720, 60), Mode(Kind.NV12, 1920, 1080, 30), Mode(Kind.MJPEG, 640, 480, 60), Mode(Kind.NV12, 640, 480, 30)),
+            c,
+        )
+    }
+
+    /** a MACROSILICON MS2109 card's list (USB 2): MJPEG 1080p only at 30, YUY2 large only slow */
+    @Test
+    fun aMacrosiliconCardStreamsMjpeg1080p() {
+        val raw = Desc().itf(0x0E, 0x02)
+            .rawFormat(1, 3, "YUY2")
+            .frame(0x05, 1, 1920, 1080, 2_000_000)
+            .frame(0x05, 2, 1280, 720, 1_000_000)
+            .frame(0x05, 3, 640, 480, 333_333)
+            .mjpegFormat(2, 3)
+            .frame(0x07, 1, 1920, 1080, 333_333, 400_000, 500_000)
+            .frame(0x07, 2, 1280, 720, 166_666, 333_333)
+            .frame(0x07, 3, 640, 480, 166_666, 333_333)
+            .bytes()
+        val c = UvcFormats.candidates(UvcFormats.parse(raw), big = false)
+        assertEquals(
+            listOf(Mode(Kind.MJPEG, 1920, 1080, 30), Mode(Kind.MJPEG, 1920, 1080, 25), Mode(Kind.MJPEG, 1920, 1080, 20), Mode(Kind.MJPEG, 1280, 720, 60), Mode(Kind.MJPEG, 1280, 720, 30)),
+            c.take(5),
+        )
     }
 
     @Test

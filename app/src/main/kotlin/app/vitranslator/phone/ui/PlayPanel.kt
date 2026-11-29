@@ -179,10 +179,18 @@ class PlayPanel(h: Host) : Panel(h) {
             }
             preview.picture == null -> {
                 stageMsg.addView(k.text(T("No picture yet"), k.base + 1f, Color.WHITE, k.bold).apply { gravity = Gravity.CENTER })
-                val msg = if (Live.state == Live.State.IDLE || Live.state == Live.State.ENDED || Live.state == Live.State.FAILED)
-                    T("Press Start translating: the picture shows here once the console is connected.")
-                else T("Waiting for the console's picture…")
-                stageMsg.addView(k.text(msg, k.base - 1.5f, 0xffa193b5.toInt()).apply { gravity = Gravity.CENTER; setPadding(k.dp(20), k.dp(4), k.dp(20), 0) })
+                val detail = Live.detail
+                val msg = when {
+                    // (why it stopped, in full: the status line above is one line)
+                    Live.state == Live.State.FAILED && !detail.isNullOrBlank() -> T("Stopped: {reason}", "reason" to detail)
+                    Live.state == Live.State.IDLE || Live.state == Live.State.ENDED || Live.state == Live.State.FAILED ->
+                        T("Press Start translating: the picture shows here once the console is connected.")
+                    // (the capture card: which way it's being read)
+                    Live.state == Live.State.CONNECTING && !detail.isNullOrBlank() -> detail
+                    else -> T("Waiting for the console's picture…")
+                }
+                val color = if (Live.state == Live.State.FAILED && !detail.isNullOrBlank()) 0xffff8a80.toInt() else 0xffa193b5.toInt()
+                stageMsg.addView(k.text(msg, k.base - 1.5f, color).apply { gravity = Gravity.CENTER; setPadding(k.dp(20), k.dp(4), k.dp(20), 0) })
                 stageMsg.background = null
             }
             else -> stageMsg.visibility = View.GONE
