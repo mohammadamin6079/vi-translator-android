@@ -213,7 +213,11 @@ class PlayPanel(h: Host) : Panel(h) {
         stats.text = if (r != null && Live.state == Live.State.READING) T("{n} read · {ms} ms", "n" to r.read, "ms" to r.lastMs) + r.levels.let { if (it.isEmpty()) "" else " · $it" } else ""
         stats.visibility = if (stats.text.isEmpty() || !cfg.bool("fps_badge", false)) View.GONE else View.VISIBLE
         val ss = App.streamStats
-        streamLine.text = if (ss != null && r != null && Live.state == Live.State.READING) ss.line(android.os.SystemClock.elapsedRealtime(), r.shown) else ""
+        val reading = r != null && Live.state == Live.State.READING
+        val line = if (ss != null && reading) ss.line(android.os.SystemClock.elapsedRealtime(), r!!.shown) else ""
+        // (the Xbox's Home check, also while paused: what the console says is in front, or why it can't be asked)
+        val check = Live.xboxCheck?.takeIf { reading }?.let { T("Xbox in front: {app}", "app" to it) }
+        streamLine.text = listOf(line, check ?: "").filter { it.isNotEmpty() }.joinToString(" · ")
         streamLine.visibility = if (streamLine.text.isEmpty()) View.GONE else View.VISIBLE
     }
 

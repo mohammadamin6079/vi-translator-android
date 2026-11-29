@@ -231,6 +231,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
             XboxHomeWatch(XboxAuth.account(this), console.serverId)
         } catch (e: Exception) {
             Log.w(TAG, "home watch", e)
+            Live.xboxCheck = "can't ask: ${e.message ?: e}"
             return
         }
         homeWatch = w
@@ -239,6 +240,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
             while (homeWatch === w) {
                 val c = w.check()
                 if (homeWatch !== w) break
+                Live.xboxCheck = c.result
                 if (c.focus != focus) {
                     focus = c.focus
                     Log.i(TAG, "Xbox in front: $focus")
@@ -272,6 +274,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
         homeWatch = null
         homeThread?.interrupt()
         homeThread = null
+        Live.xboxCheck = null
         Live.setXboxHome(false)
     }
 
@@ -462,6 +465,8 @@ object Live {
     /** the Xbox's stream paused while the console shows Home (so the game keeps HDR and Atmos) */
     var xboxHome = false
         private set
+    /** the last Home check, for the stream line: the Xbox's app in front, "none", or the error */
+    @Volatile var xboxCheck: String? = null
     private val watchers = CopyOnWriteArrayList<Watcher>()
 
     fun set(s: State, d: String?) {
