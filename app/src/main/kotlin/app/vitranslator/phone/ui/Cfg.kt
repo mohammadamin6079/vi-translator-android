@@ -101,6 +101,17 @@ class Cfg(private val core: Core) {
         touched("profile_opts")
     }
 
+    /** Under "Above the game's text": the translation follows the game's lines up and down, each keeping its
+     *  place (the core's follow_look; on unless set). Off: the area's own fixed place. Saved like the look. */
+    fun followLook() = profileOpts().optJSONObject("more")?.optBoolean(FOLLOW, true) ?: true
+
+    fun setFollowLook(on: Boolean) {
+        val o = profileOpts()
+        (o.optJSONObject("more") ?: JSONObject().also { o.put("more", it) }).put(FOLLOW, on)
+        setShown("page", FOLLOW, on)
+        touched("profile_opts")
+    }
+
     /** How an area's translation comes on screen (the core's AreaFx; the desktop's AS.fxOf), kept by area id
      *  for every profile, built-in ones too. */
     fun fxOf(id: String): JSONObject {
@@ -200,6 +211,7 @@ class Cfg(private val core: Core) {
 
     companion object {
         const val COVER = "translation_cover"
+        const val FOLLOW = "translation_follow"
         fun clone(o: JSONObject): JSONObject = JSONObject(o.toString())
         fun clone(a: JSONArray): JSONArray = JSONArray(a.toString())
 
