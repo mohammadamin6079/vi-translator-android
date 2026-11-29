@@ -100,6 +100,12 @@ class ProfilePanel(h: Host) : Panel(h) {
                         h.rerender()
                     }
                 }).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) } })
+                // (under "Above the game's text", while it's the look: the translation following the game's lines)
+                if (!on && !cover) {
+                    add(k.card(12, k.switch(T("Follow the game's lines up and down"), cfg.followLook()) {
+                        cfg.setFollowLook(it)
+                    }).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(4); marginStart = k.dp(16) } })
+                }
             }
         }
     }
