@@ -6732,6 +6732,12 @@ data class XboxHomeCheck (
      * milliseconds until the next check
      */
     var `nextMs`: kotlin.UInt
+    , 
+    /**
+     * this check, for the status line: the app in front, "none" when the console names none, or the
+     * error asking for it (e.g. "HTTP 403 from xccs.xboxlive.com")
+     */
+    var `result`: kotlin.String
     
 ){
     
@@ -6752,6 +6758,7 @@ public object FfiConverterTypeXboxHomeCheck: FfiConverterRustBuffer<XboxHomeChec
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -6759,7 +6766,8 @@ public object FfiConverterTypeXboxHomeCheck: FfiConverterRustBuffer<XboxHomeChec
             FfiConverterTypeXboxHomeAction.allocationSize(value.`action`) +
             FfiConverterBoolean.allocationSize(value.`paused`) +
             FfiConverterOptionalString.allocationSize(value.`focus`) +
-            FfiConverterUInt.allocationSize(value.`nextMs`)
+            FfiConverterUInt.allocationSize(value.`nextMs`) +
+            FfiConverterString.allocationSize(value.`result`)
     )
 
     override fun write(value: XboxHomeCheck, buf: ByteBuffer) {
@@ -6767,6 +6775,7 @@ public object FfiConverterTypeXboxHomeCheck: FfiConverterRustBuffer<XboxHomeChec
             FfiConverterBoolean.write(value.`paused`, buf)
             FfiConverterOptionalString.write(value.`focus`, buf)
             FfiConverterUInt.write(value.`nextMs`, buf)
+            FfiConverterString.write(value.`result`, buf)
     }
 }
 
