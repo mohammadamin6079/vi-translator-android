@@ -94,7 +94,11 @@ class PreviewView(private val k: Kit, private val cfg: Cfg) : View(k.ctx) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        setMeasuredDimension(w, w * 9 / 16)
+        // (16:9 inside the room there is: full screen on a phone wider than 16:9, the height sets the
+        // size and the sides stay black, instead of the picture's top and bottom cut off)
+        val room = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE else MeasureSpec.getSize(heightMeasureSpec)
+        if (w * 9 / 16 > room) setMeasuredDimension(room * 16 / 9, room)
+        else setMeasuredDimension(w, w * 9 / 16)
     }
 
     override fun onDraw(c: Canvas) {

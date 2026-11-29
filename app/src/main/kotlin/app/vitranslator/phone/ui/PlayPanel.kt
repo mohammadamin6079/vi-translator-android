@@ -62,6 +62,9 @@ class PlayPanel(h: Host) : Panel(h) {
     /** lines older than this were cleared from the list (clear) */
     private var clearedAt = 0L
 
+    /** the picture full screen, while open: its translations follow the preview's */
+    private var full: PreviewView? = null
+
     /** the live translations full screen, while open */
     private var liveFull: LiveFull? = null
 
@@ -311,6 +314,7 @@ class PlayPanel(h: Host) : Panel(h) {
         val rtl = langs.firstOrNull { it.code == cfg.str("target_lang", "ar") }?.rtl ?: true
         // the latest of each area, drawn on the preview
         preview.shown = all.groupBy { it.areaId }.mapValues { (_, v) -> v.last().translated }.filterValues { it.isNotEmpty() }
+        full?.shown = preview.shown
         liveFull?.update()
         log.removeAllViews()
         if (ls.isEmpty()) {
@@ -386,14 +390,16 @@ class PlayPanel(h: Host) : Panel(h) {
         App.reader?.preview = { b -> h.ui { big.picture = b; picture(b) } }
         d.setContentView(FrameLayout(h.act).apply {
             setBackgroundColor(Color.BLACK)
-            addView(big, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+            addView(big, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             setOnClickListener { d.dismiss() }
         })
         val before = h.act.requestedOrientation
         h.act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         d.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         d.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        full = big
         d.setOnDismissListener {
+            full = null
             h.act.requestedOrientation = before
             App.reader?.preview = keep
         }

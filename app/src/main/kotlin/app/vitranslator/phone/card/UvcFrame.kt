@@ -3,6 +3,7 @@ package app.vitranslator.phone.card
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import app.vitranslator.phone.read.Frame
+import app.vitranslator.phone.read.Reader
 import app.vitranslator.phone.read.Snapshot
 import java.nio.ByteBuffer
 
@@ -14,7 +15,7 @@ import java.nio.ByteBuffer
  * where it has one), the YUV ones converted here.
  */
 class UvcFrame(private val data: ByteBuffer, private val kind: UvcFormats.Kind, private val width: Int, private val height: Int) : Frame {
-    override fun snapshot(): Snapshot {
+    override fun snapshot(): UvcSnapshot {
         val d = data.duplicate()
         d.rewind()
         val bytes = ByteArray(d.remaining()).also { d.get(it) }
@@ -27,6 +28,18 @@ class UvcSnapshot(private val bytes: ByteArray, private val kind: UvcFormats.Kin
         UvcFormats.Kind.YUY2 -> UvcPixels.yuy2(bytes, width, height)
         UvcFormats.Kind.NV12 -> UvcPixels.nv12(bytes, width, height)
         UvcFormats.Kind.MJPEG -> jpeg()
+    }
+
+    /** A small picture for the preview (at most [Reader.small]'s 960 pixels wide): a JPEG decoded at half or a quarter of its size, which is quicker. */
+    fun preview(): Bitmap? {
+        if (kind != UvcFormats.Kind.MJPEG) return Reader.small(rgba(), width, height)
+        var sample = 1
+        while (width / (sample * 2) >= 960) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inSampleSize = sample
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
     private fun jpeg(): ByteArray {
