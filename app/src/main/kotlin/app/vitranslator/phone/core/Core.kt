@@ -37,6 +37,10 @@ interface Core {
     /** The latest lines read and translated, newest last (at most [max]). */
     fun lines(max: Int): List<Line>
 
+    /** What each area shows now (area id -> its translation): gone when its text leaves the screen. */
+    fun onScreen(): Map<String, String> =
+        lines(40).groupBy { it.areaId }.mapValues { (_, v) -> v.last().translated }.filterValues { it.isNotEmpty() }
+
     /** Told when [lines] changes, and of status messages (on the core's threads). Null to stop. */
     fun setListener(listener: CoreListener?)
 

@@ -39,11 +39,26 @@ class UvcSnapshot(private val bytes: ByteArray, private val kind: UvcFormats.Kin
         val most = Reader.previewWidth
         var sample = 1
         while (width / (sample * 2) >= most) sample *= 2
-        val opts = BitmapFactory.Options().apply {
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-            inSampleSize = sample
-        }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        val w = (width + sample - 1) / sample
+        val h = (height + sample - 1) / sample
+        fun decode(into: Bitmap?) = BitmapFactory.decodeByteArray(
+            bytes, 0, bytes.size,
+            BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inSampleSize = sample
+                inMutable = true
+                inBitmap = into
+            },
+        )
+        val reuse = PreviewBitmaps.take(w, h)
+        val b = try {
+            decode(reuse)
+        } catch (_: IllegalArgumentException) {
+            // (the JPEG at another size than the card said: a new picture)
+            decode(null)
+        } ?: return null
+        PreviewBitmaps.put(b)
+        return b
     }
 
     private fun jpeg(): ByteArray {
@@ -60,6 +75,27 @@ class UvcSnapshot(private val bytes: ByteArray, private val kind: UvcFormats.Kin
         b.copyPixelsToBuffer(out)
         b.recycle()
         return out.array()
+    }
+}
+
+/**
+ * The live preview's pictures, made again in the same few bitmaps (up to 30 a second at 1080p: a
+ * new 8 MB bitmap for each would keep the garbage collector busy, and the picture stutter). One is
+ * reused once [COUNT] newer ones were made: by then the screen shows a newer one (the preview skips
+ * frames while one is being made).
+ */
+private object PreviewBitmaps {
+    private const val COUNT = 3
+    private val made = arrayOfNulls<Bitmap>(COUNT)
+    private var next = 0
+
+    @Synchronized
+    fun take(w: Int, h: Int): Bitmap? = made[next]?.takeIf { it.width == w && it.height == h && it.isMutable && !it.isRecycled }
+
+    @Synchronized
+    fun put(b: Bitmap) {
+        made[next] = b
+        next = (next + 1) % COUNT
     }
 }
 
