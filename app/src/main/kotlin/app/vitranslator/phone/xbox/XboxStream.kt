@@ -43,6 +43,7 @@ import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
@@ -122,9 +123,39 @@ class XboxStream(
         if (stopped) return
         stopped = true
         // (a session still getting ready gives up at once: its wait is on the worker)
-        session?.let { s -> Thread({ s.stop() }, "xbox-stop").start() }
-        worker.execute { close() }
+        session?.let { s ->
+            Thread({
+                try {
+                    s.stop()
+                } catch (e: Throwable) {
+                    Log.w(TAG, "stop session", e)
+                }
+            }, "xbox-stop").start()
+        }
+        post { close() }
         worker.shutdown()
+    }
+
+    /**
+     * [task] on the stream's worker; nothing once it's shut down (stopped). WebRTC's callbacks come
+     * here: one that throws back into WebRTC ends the whole app (a native crash), and after Stop they
+     * keep coming for a few seconds while Microsoft ends the session (the console's last messages, the
+     * channels closing, statistics).
+     */
+    private fun post(task: () -> Unit) {
+        try {
+            worker.execute(task)
+        } catch (e: RejectedExecutionException) {
+            // (stopped)
+        }
+    }
+
+    private fun later(ms: Long, task: () -> Unit) {
+        try {
+            worker.schedule(task, ms, TimeUnit.MILLISECONDS)
+        } catch (e: RejectedExecutionException) {
+            // (stopped)
+        }
     }
 
     // ---- the session
@@ -146,6 +177,7 @@ class XboxStream(
         val mine = synchronized(localCandidates) { localCandidates.toList() }.map { XboxCandidate(it.sdp, it.sdpMid ?: "0", it.sdpMLineIndex.toUShort()) }
         for (c in s.exchangeIce(mine)) pc?.addIceCandidate(IceCandidate(c.mid, c.mline.toInt(), c.candidate))
 
+        if (stopped) return
         worker.scheduleWithFixedDelay({
             try {
                 if (!stopped) s.keepAlive()
@@ -154,7 +186,7 @@ class XboxStream(
             }
         }, keepAlive, keepAlive, TimeUnit.SECONDS)
         // no picture within 30 s of connecting: tell the user rather than wait for ever
-        worker.schedule({ if (!stopped && frames == 0L) fail(T("The Xbox sent no picture. Check that Remote Play works on this network, then try again.")) }, 30, TimeUnit.SECONDS)
+        later(30_000) { if (!stopped && frames == 0L) fail(T("The Xbox sent no picture. Check that Remote Play works on this network, then try again.")) }
     }
 
     /** What went wrong, for the user. */
@@ -261,14 +293,22 @@ class XboxStream(
             override fun onBufferedAmountChange(previous: Long) {}
 
             override fun onStateChange() {
-                if (dc.state() == DataChannel.State.OPEN) worker.execute { opened(label) }
+                try {
+                    if (!stopped && dc.state() == DataChannel.State.OPEN) post { opened(label) }
+                } catch (e: Throwable) {
+                    Log.w(TAG, "channel $label", e)
+                }
             }
 
             override fun onMessage(buffer: DataChannel.Buffer) {
-                if (label != "message" || buffer.binary) return
-                val b = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
-                val text = String(b)
-                worker.execute { message(text) }
+                if (stopped || label != "message" || buffer.binary) return
+                try {
+                    val b = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
+                    val text = String(b)
+                    post { message(text) }
+                } catch (e: Throwable) {
+                    Log.w(TAG, "message", e)
+                }
             }
         })
     }
@@ -288,12 +328,13 @@ class XboxStream(
         // control: allowed in, and a controller slot (as the web player does; the real controller stays on the console)
         sendText("control", xboxAuthorizationRequest())
         sendText("control", xboxGamepadChanged(0u, false))
-        worker.schedule({ sendText("control", xboxGamepadChanged(0u, true)) }, 500, TimeUnit.MILLISECONDS)
+        later(500) { if (!stopped) sendText("control", xboxGamepadChanged(0u, true)) }
         val greetings = xboxGreetings(uuid(), (cv + 1).toUInt())
         cv += greetings.size
         for (m in greetings) sendText("message", m)
         keyframe()
         // every 10 s: the input channel's sign of life, and a whole picture again if none came
+        if (stopped) return
         worker.scheduleWithFixedDelay({
             if (stopped) return@scheduleWithFixedDelay
             sendInput(xboxMetadata(nextSeq(), ms(), System.currentTimeMillis().toUInt()))
@@ -301,7 +342,13 @@ class XboxStream(
             framesAtCheck = frames
         }, 2, 10, TimeUnit.SECONDS)
         if (stats != null || options.fastRecovery) {
-            worker.scheduleWithFixedDelay({ if (!stopped) pollStats() }, 1, if (options.fastRecovery) 500L else 1000L, TimeUnit.MILLISECONDS)
+            worker.scheduleWithFixedDelay({
+                try {
+                    if (!stopped) pollStats()
+                } catch (e: Exception) {
+                    Log.w(TAG, "stats", e)
+                }
+            }, 1, if (options.fastRecovery) 500L else 1000L, TimeUnit.MILLISECONDS)
         }
     }
 
@@ -313,7 +360,18 @@ class XboxStream(
     private fun pollStats() {
         val p = pc ?: return
         p.getStats { report: RTCStatsReport ->
-            val video = report.statsMap.values.firstOrNull { it.type == "inbound-rtp" && it.members["kind"] == "video" } ?: return@getStats
+            // (WebRTC's thread: nothing may be thrown back into it)
+            try {
+                if (!stopped) stats(report)
+            } catch (e: Throwable) {
+                Log.w(TAG, "stats", e)
+            }
+        }
+    }
+
+    private fun stats(report: RTCStatsReport) {
+        run {
+            val video = report.statsMap.values.firstOrNull { it.type == "inbound-rtp" && it.members["kind"] == "video" } ?: return
             val m = video.members
             fun long(k: String) = (m[k] as? Number)?.toLong() ?: 0L
             val lost = long("packetsLost")
@@ -334,8 +392,8 @@ class XboxStream(
             }
             if (options.fastRecovery) {
                 val losses = lost + dropped
-                if (lossesSeen >= 0 && losses > lossesSeen) worker.execute {
-                    if (stopped) return@execute
+                if (lossesSeen >= 0 && losses > lossesSeen) post {
+                    if (stopped) return@post
                     keyframe()
                     stats?.let { it.keyframes++ }
                 }
@@ -389,11 +447,16 @@ class XboxStream(
         override fun onRenegotiationNeeded() {}
 
         override fun onConnectionChange(s: PeerConnection.PeerConnectionState) {
-            when (s) {
-                PeerConnection.PeerConnectionState.FAILED ->
-                    fail(T("Couldn't reach the Xbox over the network (Remote Play needs the router to allow it: UPnP, or the Xbox's ports open)."))
-                PeerConnection.PeerConnectionState.CLOSED -> if (!stopped) end(T("The Xbox ended the stream."))
-                else -> Unit
+            if (stopped) return
+            try {
+                when (s) {
+                    PeerConnection.PeerConnectionState.FAILED ->
+                        fail(T("Couldn't reach the Xbox over the network (Remote Play needs the router to allow it: UPnP, or the Xbox's ports open)."))
+                    PeerConnection.PeerConnectionState.CLOSED -> end(T("The Xbox ended the stream."))
+                    else -> Unit
+                }
+            } catch (e: Throwable) {
+                Log.w(TAG, "connection", e)
             }
         }
 
@@ -402,6 +465,8 @@ class XboxStream(
                 is VideoTrack -> {
                     video = t
                     t.addSink { frame ->
+                        // (stopped: the reader is closed; WebRTC's decoder thread, so nothing thrown back)
+                        if (stopped) return@addSink
                         frames++
                         if (!streaming) {
                             streaming = true
@@ -409,7 +474,7 @@ class XboxStream(
                         }
                         try {
                             reader.offer(XboxFrame(frame))
-                        } catch (e: RuntimeException) {
+                        } catch (e: Throwable) {
                             Log.w(TAG, "frame", e)
                         }
                     }
@@ -456,14 +521,9 @@ class XboxStream(
     }
 
     private fun close() {
+        // the peer first (its callbacks and frames end), then the session on Microsoft's side
         try {
-            session?.stop()
-            session?.close()
-            session = null
-        } catch (e: Exception) {
-            Log.w(TAG, "stop session", e)
-        }
-        try {
+            video = null
             channels.values.forEach { it.unregisterObserver(); it.close(); it.dispose() }
             channels.clear()
             pc?.close()
@@ -475,9 +535,16 @@ class XboxStream(
             adm = null
             egl?.release()
             egl = null
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.w(TAG, "close", e)
         }
+        try {
+            session?.stop()
+            session?.close()
+        } catch (e: Throwable) {
+            Log.w(TAG, "stop session", e)
+        }
+        session = null
         // (the reader is told there's no picture when the service closes it)
     }
 
