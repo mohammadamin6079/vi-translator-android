@@ -18,6 +18,7 @@ import app.vitranslator.phone.R
 import app.vitranslator.phone.core.Line
 import app.vitranslator.phone.ps.Ps5
 import app.vitranslator.phone.ps.chiaki.Chiaki
+import app.vitranslator.phone.read.Reader
 import app.vitranslator.phone.run.Live
 import app.vitranslator.phone.run.TranslateService
 import app.vitranslator.phone.xbox.XboxActivity
@@ -143,6 +144,7 @@ class PlayPanel(h: Host) : Panel(h) {
         }
         // (without the core's TV page, the preview draws the translations itself: this phone's overlay switch too)
         if (overlayUrl == null) preview.drawText = cfg.bool("device_overlays", true)
+        full?.drawText = preview.drawText
         val running = Live.state in listOf(Live.State.STARTING, Live.State.CONNECTING, Live.State.READING)
         start.text = if (running) T("Stop") else T("Start translating")
         start.background = if (running) k.round(k.panel2, 9, k.line) else k.sunset(9)
@@ -203,6 +205,7 @@ class PlayPanel(h: Host) : Panel(h) {
     fun picture(b: Bitmap) {
         val had = preview.picture != null
         preview.picture = b
+        full?.picture = b
         if (!had) stageMessage()
     }
 
@@ -217,7 +220,9 @@ class PlayPanel(h: Host) : Panel(h) {
         val line = if (ss != null && reading) ss.line(android.os.SystemClock.elapsedRealtime(), r!!.shown) else ""
         // (the Xbox's Home check, also while paused: what the console says is in front, or why it can't be asked)
         val check = Live.xboxCheck?.takeIf { reading }?.let { T("Xbox in front: {app}", "app" to it) }
-        streamLine.text = listOf(line, check ?: "").filter { it.isNotEmpty() }.joinToString(" · ")
+        // (the capture card: the picture it sends, "MJPEG 1920x1080@30", and the modes it tried before)
+        val card = Live.cardMode?.takeIf { reading }
+        streamLine.text = listOf(line, check ?: "", card ?: "").filter { it.isNotEmpty() }.joinToString(" · ")
         streamLine.visibility = if (streamLine.text.isEmpty()) View.GONE else View.VISIBLE
     }
 
@@ -390,7 +395,13 @@ class PlayPanel(h: Host) : Panel(h) {
         }
     }
 
-    /** The picture full screen, sideways (the desktop's full-screen preview). */
+    /**
+     * The picture full screen, sideways (the desktop's full-screen preview). The translations over it
+     * as in the Play tab: the core's TV page (what the game shows now, cleared when its text goes),
+     * else the preview's own drawing. The preview's frames reach it through [picture], at up to the
+     * screen's width (the Play tab's smaller preview takes them at half size).
+     */
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private fun fullScreen() {
         val d = Dialog(h.act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -398,23 +409,38 @@ class PlayPanel(h: Host) : Panel(h) {
             picture = preview.picture
             shown = preview.shown
             rtl = preview.rtl
+            drawText = preview.drawText
         }
-        val keep = App.reader?.preview
-        App.reader?.preview = { b -> h.ui { big.picture = b; picture(b) } }
+        val page = overlayUrl?.let { url ->
+            android.webkit.WebView(h.act).apply {
+                setBackgroundColor(Color.TRANSPARENT)
+                settings.javaScriptEnabled = true
+                isClickable = false
+                isFocusable = false
+                loadUrl(url)
+            }
+        }
         d.setContentView(FrameLayout(h.act).apply {
             setBackgroundColor(Color.BLACK)
-            addView(big, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            // (the TV page exactly over the picture: the picture's 16:9 box)
+            addView(FrameLayout(h.act).apply {
+                addView(big, FrameLayout.LayoutParams(-2, -2))
+                if (page != null) addView(page, FrameLayout.LayoutParams(-1, -1))
+            }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             setOnClickListener { d.dismiss() }
         })
         val before = h.act.requestedOrientation
         h.act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         d.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         d.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        val dm = h.act.resources.displayMetrics
+        Reader.previewWidth = maxOf(dm.widthPixels, dm.heightPixels).coerceIn(Reader.PREVIEW_WIDTH, 1920)
         full = big
         d.setOnDismissListener {
             full = null
+            Reader.previewWidth = Reader.PREVIEW_WIDTH
             h.act.requestedOrientation = before
-            App.reader?.preview = keep
+            page?.destroy()
         }
         d.show()
     }

@@ -228,11 +228,19 @@ class Reader(private val core: Core) {
         /** the live preview's pace: up to 30 frames a second */
         private const val LIVE_MS = 33L
 
-        /** The frame at most 960 pixels wide, for the preview. */
+        /** the Play tab's preview: 960 pixels wide is plenty for it */
+        const val PREVIEW_WIDTH = 960
+
+        /** how wide the preview's picture may be: [PREVIEW_WIDTH], or the screen's width while the picture is full screen */
+        @Volatile
+        var previewWidth = PREVIEW_WIDTH
+
+        /** The frame at most [previewWidth] pixels wide, for the preview. */
         fun small(rgba: ByteArray, w: Int, h: Int): Bitmap? = try {
             val full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             full.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
-            if (w <= 960) full else Bitmap.createScaledBitmap(full, 960, 960 * h / w, true).also { full.recycle() }
+            val most = previewWidth
+            if (w <= most) full else Bitmap.createScaledBitmap(full, most, most * h / w, true).also { full.recycle() }
         } catch (e: RuntimeException) {
             null
         }

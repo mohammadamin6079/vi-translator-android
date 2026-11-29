@@ -30,11 +30,15 @@ class UvcSnapshot(private val bytes: ByteArray, private val kind: UvcFormats.Kin
         UvcFormats.Kind.MJPEG -> jpeg()
     }
 
-    /** A small picture for the preview (at most [Reader.small]'s 960 pixels wide): a JPEG decoded at half or a quarter of its size, which is quicker. */
+    /**
+     * The picture for the preview, at most [Reader.previewWidth] wide: a JPEG decoded at half or a
+     * quarter of its size where that is still as wide (quicker), at its own size full screen.
+     */
     fun preview(): Bitmap? {
         if (kind != UvcFormats.Kind.MJPEG) return Reader.small(rgba(), width, height)
+        val most = Reader.previewWidth
         var sample = 1
-        while (width / (sample * 2) >= 960) sample *= 2
+        while (width / (sample * 2) >= most) sample *= 2
         val opts = BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.ARGB_8888
             inSampleSize = sample

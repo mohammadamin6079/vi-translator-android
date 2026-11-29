@@ -194,6 +194,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
         Live.set(Live.State.CONNECTING, null)
         card = app.vitranslator.phone.card.CardStream(this, reader) { state, detail ->
             main.post {
+                Live.cardMode = if (state == app.vitranslator.phone.card.CardStream.State.STREAMING) card?.size else null
                 when (state) {
                     app.vitranslator.phone.card.CardStream.State.STREAMING -> Live.set(Live.State.READING, null)
                     // (unplugged, waited for: the service stays)
@@ -390,6 +391,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
         xbox = null
         card?.stop()
         card = null
+        Live.cardMode = null
         cardAudio?.stop()
         cardAudio = null
         source = null
@@ -467,6 +469,8 @@ object Live {
         private set
     /** the last Home check, for the stream line: the Xbox's app in front, "none", or the error */
     @Volatile var xboxCheck: String? = null
+    /** the capture card's picture while it streams, for the stream line ("MJPEG 1920x1080@30", "1920x1080" as a camera) */
+    @Volatile var cardMode: String? = null
     private val watchers = CopyOnWriteArrayList<Watcher>()
 
     fun set(s: State, d: String?) {
