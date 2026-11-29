@@ -25,6 +25,9 @@ class RustCore(context: Context, recognizer: Recognizer) : Core {
     @Volatile
     private var listener: CoreListener? = null
 
+    /** each area's translation on screen now: set by each one, removed by the core's empty one when the text goes */
+    private val shown = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     private val engine = Engine(
         ctx.filesDir.resolve("vit").path,
         ctx.filesDir.resolve("vit-db").path,
@@ -39,6 +42,11 @@ class RustCore(context: Context, recognizer: Recognizer) : Core {
         },
         object : EngineListener {
             override fun onTranslation(line: TranslatedLine) {
+                if (line.area.isNotEmpty()) {
+                    // (an empty one: the area's text left the screen; an error keeps what was shown)
+                    if (line.en.isEmpty() && line.text.isEmpty()) shown.remove(line.area)
+                    else if (line.text.isNotEmpty()) shown[line.area] = line.text
+                }
                 listener?.linesChanged()
             }
 
@@ -59,6 +67,7 @@ class RustCore(context: Context, recognizer: Recognizer) : Core {
     override fun languages(): List<Language> = coreLanguages().map { Language(it.code, it.native.ifEmpty { it.name }, it.rtl, it.name) }
 
     override fun prepare(game: String, language: String) {
+        shown.clear()
         try {
             engine.prepare(game, language)
         } catch (e: FfiCoreException) {
@@ -72,6 +81,8 @@ class RustCore(context: Context, recognizer: Recognizer) : Core {
     override fun noPicture() {
         engine.noPicture()
     }
+
+    override fun onScreen(): Map<String, String> = HashMap(shown)
 
     override fun lines(max: Int): List<Line> =
         engine.recentLines(max.toUInt()).map { Line(it.id.toLong(), it.area, it.en, it.text, it.atMs.toLong()) }

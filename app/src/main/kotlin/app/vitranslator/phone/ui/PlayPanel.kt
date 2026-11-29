@@ -144,7 +144,6 @@ class PlayPanel(h: Host) : Panel(h) {
         }
         // (without the core's TV page, the preview draws the translations itself: this phone's overlay switch too)
         if (overlayUrl == null) preview.drawText = cfg.bool("device_overlays", true)
-        full?.drawText = preview.drawText
         val running = Live.state in listOf(Live.State.STARTING, Live.State.CONNECTING, Live.State.READING)
         start.text = if (running) T("Stop") else T("Start translating")
         start.background = if (running) k.round(k.panel2, 9, k.line) else k.sunset(9)
@@ -203,9 +202,13 @@ class PlayPanel(h: Host) : Panel(h) {
     }
 
     fun picture(b: Bitmap) {
+        // (full screen: only it, the Play tab's preview is hidden behind it)
+        full?.let {
+            it.picture = b
+            return
+        }
         val had = preview.picture != null
         preview.picture = b
-        full?.picture = b
         if (!had) stageMessage()
     }
 
@@ -321,8 +324,8 @@ class PlayPanel(h: Host) : Panel(h) {
         val all = App.core.lines(40)
         val ls = all.filter { it.id > clearedAt }.asReversed()
         val rtl = langs.firstOrNull { it.code == cfg.str("target_lang", "ar") }?.rtl ?: true
-        // the latest of each area, drawn on the preview
-        preview.shown = all.groupBy { it.areaId }.mapValues { (_, v) -> v.last().translated }.filterValues { it.isNotEmpty() }
+        // what each area shows now, drawn on the preview (gone when the game's text goes)
+        preview.shown = App.core.onScreen()
         full?.shown = preview.shown
         liveFull?.update()
         log.removeAllViews()
@@ -396,12 +399,11 @@ class PlayPanel(h: Host) : Panel(h) {
     }
 
     /**
-     * The picture full screen, sideways (the desktop's full-screen preview). The translations over it
-     * as in the Play tab: the core's TV page (what the game shows now, cleared when its text goes),
-     * else the preview's own drawing. The preview's frames reach it through [picture], at up to the
-     * screen's width (the Play tab's smaller preview takes them at half size).
+     * The picture full screen, sideways (the desktop's full-screen preview), centred, with what each
+     * area shows now drawn over it (Core.onScreen: gone when the game's text goes). The preview's
+     * frames reach it through [picture], at up to the screen's width (the Play tab's smaller preview
+     * takes them at half size); the Play tab's own preview waits meanwhile.
      */
-    @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private fun fullScreen() {
         val d = Dialog(h.act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -409,24 +411,12 @@ class PlayPanel(h: Host) : Panel(h) {
             picture = preview.picture
             shown = preview.shown
             rtl = preview.rtl
-            drawText = preview.drawText
-        }
-        val page = overlayUrl?.let { url ->
-            android.webkit.WebView(h.act).apply {
-                setBackgroundColor(Color.TRANSPARENT)
-                settings.javaScriptEnabled = true
-                isClickable = false
-                isFocusable = false
-                loadUrl(url)
-            }
+            // (drawn here even where the Play tab shows the core's TV page over its preview)
+            drawText = true
         }
         d.setContentView(FrameLayout(h.act).apply {
             setBackgroundColor(Color.BLACK)
-            // (the TV page exactly over the picture: the picture's 16:9 box)
-            addView(FrameLayout(h.act).apply {
-                addView(big, FrameLayout.LayoutParams(-2, -2))
-                if (page != null) addView(page, FrameLayout.LayoutParams(-1, -1))
-            }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            addView(big, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             setOnClickListener { d.dismiss() }
         })
         val before = h.act.requestedOrientation
@@ -440,7 +430,7 @@ class PlayPanel(h: Host) : Panel(h) {
             full = null
             Reader.previewWidth = Reader.PREVIEW_WIDTH
             h.act.requestedOrientation = before
-            page?.destroy()
+            big.picture?.let { preview.picture = it }
         }
         d.show()
     }
