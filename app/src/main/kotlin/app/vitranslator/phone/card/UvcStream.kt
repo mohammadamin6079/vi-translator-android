@@ -108,8 +108,8 @@ class UvcStream(
             return fail(T("the capture card sends no picture the app can read (MJPEG, YUY2 or NV12; it has: {formats})", "formats" to has))
         }
         val h = UvcNative.open(c.fileDescriptor)
-        Log.i(TAG, "open: ${if (h <= 0) UvcNative.errorName(h.toInt()) else "ok"}; modes to try: ${modes.joinToString()}")
-        if (h <= 0) return fail(T("the capture card could not be opened over USB: {error}", "error" to UvcNative.errorName(h.toInt())))
+        Log.i(TAG, "open: ${if (uvcOpenFailed(h)) UvcNative.errorName(h.toInt()) else "ok"}; modes to try: ${modes.joinToString()}")
+        if (uvcOpenFailed(h)) return fail(T("the capture card could not be opened over USB: {error}", "error" to UvcNative.errorName(h.toInt())))
         handle = h
         tryNext()
     }

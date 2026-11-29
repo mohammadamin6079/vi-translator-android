@@ -4,6 +4,8 @@ import app.vitranslator.phone.card.UvcFormats
 import app.vitranslator.phone.card.UvcFormats.Kind
 import app.vitranslator.phone.card.UvcFormats.Mode
 import app.vitranslator.phone.card.UvcPixels
+import app.vitranslator.phone.card.uvcOpenFailed
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -181,5 +183,17 @@ class UvcTest {
         val src = byteArrayOf(16, 235.toByte(), 235.toByte(), 16, -128, -128)
         val out = UvcPixels.nv12(src, 2, 2)
         assertEquals(listOf(0, 255, 255, 0), (0 until 4).map { rgb(out, it).first })
+    }
+
+    // (a MACROSILICON card on 1.3.2: opened, then "Unknown error" from a tagged pointer read as an error)
+    @Test
+    fun aTaggedPointerIsAGoodHandle() {
+        assertFalse(uvcOpenFailed(0xb400007a1c2d3e40uL.toLong()))   // 64-bit Android 11+, heap tag 0xb4
+        assertFalse(uvcOpenFailed(0xb3c0a120L.toInt().toLong()))     // 32-bit, from 0x80000000 up
+        assertFalse(uvcOpenFailed(0x7a1c2d3e40L))
+        assertTrue(uvcOpenFailed(0L))
+        assertTrue(uvcOpenFailed(-1L))    // UVC_ERROR_IO
+        assertTrue(uvcOpenFailed(-3L))    // ACCESS
+        assertTrue(uvcOpenFailed(-99L))   // OTHER
     }
 }

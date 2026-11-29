@@ -22,7 +22,7 @@ object UvcNative {
         fun onFrame(data: ByteBuffer, format: Int, width: Int, height: Int)
     }
 
-    /** a handle (> 0), or a negative libuvc/libusb error */
+    /** a handle, or 0 or a negative libuvc/libusb error: see [uvcOpenFailed] */
     @JvmStatic
     external fun open(fd: Int): Long
 
@@ -39,3 +39,11 @@ object UvcNative {
     @JvmStatic
     external fun errorName(code: Int): String
 }
+
+/**
+ * Whether what UvcNative.open returned is an error. Not "<= 0": the handle is a native pointer, and
+ * a negative Long is a good handle too. On 64-bit Android 11+ the heap tags its pointers in the top
+ * byte (0xb4…), and on 32-bit a pointer from 0x80000000 up is sign-extended. The errors are the
+ * libuvc/libusb codes, all from -1 to -99.
+ */
+fun uvcOpenFailed(h: Long): Boolean = h in -255L..0L
