@@ -72,7 +72,15 @@ object Crashes {
         }
         val sb = StringBuilder("Ended by: $kind, ${java.util.Date(e.timestamp)}\nProcess: ${e.processName}\n")
         e.description?.let { sb.append("Description: ").append(it).append('\n') }
-        // (an ANR's trace is text; a native crash's is a binary tombstone, of no use pasted)
+        // (a native crash's trace is a binary tombstone, Android 12+: its crashing thread told in a few lines)
+        if (e.reason == ApplicationExitInfo.REASON_CRASH_NATIVE && Build.VERSION.SDK_INT >= 31) {
+            try {
+                e.traceInputStream?.use { s -> Tombstone.describe(s.readBytes())?.let { sb.append('\n').append(it) } }
+            } catch (ignored: Exception) {
+                // (no trace)
+            }
+        }
+        // (an ANR's trace is text)
         if (e.reason == ApplicationExitInfo.REASON_ANR) {
             try {
                 e.traceInputStream?.bufferedReader()?.use { r -> sb.append('\n').append(r.readText().take(20_000)) }
