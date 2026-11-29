@@ -76,6 +76,16 @@ class Prefs(ctx: Context) {
         get() = p.getBoolean("card_4k", false)
         set(v) = p.edit().putBoolean("card_4k", v).apply()
 
+    /** the microphone permission was asked for the card's sound once (Start doesn't ask again each time; the setting does) */
+    var cardSoundAsked: Boolean
+        get() = p.getBoolean("card_sound_asked", false)
+        set(v) = p.edit().putBoolean("card_sound_asked", v).apply()
+
+    /** the capture card's sound played on the phone (CardAudio) */
+    var cardSound: Boolean
+        get() = p.getBoolean("card_sound", true)
+        set(v) = p.edit().putBoolean("card_sound", v).apply()
+
     // ---- the live translations full screen (LiveFull)
 
     /** the translations' text size there, in sp */

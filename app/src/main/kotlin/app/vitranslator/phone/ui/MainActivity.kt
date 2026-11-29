@@ -105,8 +105,10 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == ASK_MIC) return
         if (requestCode != ASK_CAMERA) return
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+        val camera = permissions.indexOf(Manifest.permission.CAMERA)
+        if (camera < 0 || grantResults.getOrNull(camera) == PackageManager.PERMISSION_GRANTED) {
             TranslateService.start(this, TranslateService.Source.CARD)
         } else {
             android.widget.Toast.makeText(this, T("The capture card needs the camera permission: Android lists capture cards as cameras."), android.widget.Toast.LENGTH_LONG).show()
@@ -520,6 +522,7 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
     companion object {
         /** the camera permission, asked for when translating from a capture card starts */
         const val ASK_CAMERA = 3
+        const val ASK_MIC = 4
     }
 }
 

@@ -62,6 +62,9 @@ class PlayPanel(h: Host) : Panel(h) {
     /** lines older than this were cleared from the list (clear) */
     private var clearedAt = 0L
 
+    /** the picture full screen, while open: its translations follow the preview's */
+    private var full: PreviewView? = null
+
     /** the live translations full screen, while open */
     private var liveFull: LiveFull? = null
 
@@ -311,6 +314,7 @@ class PlayPanel(h: Host) : Panel(h) {
         val rtl = langs.firstOrNull { it.code == cfg.str("target_lang", "ar") }?.rtl ?: true
         // the latest of each area, drawn on the preview
         preview.shown = all.groupBy { it.areaId }.mapValues { (_, v) -> v.last().translated }.filterValues { it.isNotEmpty() }
+        full?.shown = preview.shown
         liveFull?.update()
         log.removeAllViews()
         if (ls.isEmpty()) {
@@ -364,10 +368,19 @@ class PlayPanel(h: Host) : Panel(h) {
             "ps5" -> TranslateService.start(h.act, TranslateService.Source.PS5)
             "xbox" -> if (Prefs(h.act).xboxWebPlayer) XboxActivity.open(h.act) else TranslateService.start(h.act, TranslateService.Source.XBOX)
             // (the card is a camera to Android: its permission first, then MainActivity starts it)
-            "card" -> if (h.act.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                TranslateService.start(h.act, TranslateService.Source.CARD)
-            } else {
-                h.act.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), MainActivity.ASK_CAMERA)
+            // (and the microphone's for its sound, asked once with it: without it, the picture alone)
+            "card" -> {
+                val ask = listOfNotNull(
+                    android.Manifest.permission.CAMERA.takeIf { h.act.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED },
+                    android.Manifest.permission.RECORD_AUDIO.takeIf {
+                        Prefs(h.act).cardSound && !Prefs(h.act).cardSoundAsked && h.act.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    },
+                )
+                if (ask.isEmpty()) TranslateService.start(h.act, TranslateService.Source.CARD)
+                else {
+                    if (android.Manifest.permission.RECORD_AUDIO in ask) Prefs(h.act).cardSoundAsked = true
+                    h.act.requestPermissions(ask.toTypedArray(), MainActivity.ASK_CAMERA)
+                }
             }
             else -> h.go("source")
         }
@@ -386,14 +399,16 @@ class PlayPanel(h: Host) : Panel(h) {
         App.reader?.preview = { b -> h.ui { big.picture = b; picture(b) } }
         d.setContentView(FrameLayout(h.act).apply {
             setBackgroundColor(Color.BLACK)
-            addView(big, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+            addView(big, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             setOnClickListener { d.dismiss() }
         })
         val before = h.act.requestedOrientation
         h.act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         d.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         d.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        full = big
         d.setOnDismissListener {
+            full = null
             h.act.requestedOrientation = before
             App.reader?.preview = keep
         }

@@ -60,6 +60,20 @@ class Reader(private val core: Core) {
     var shown = 0L
         private set
 
+    /**
+     * The producer shows its frames on the preview itself ([offerPreview], the capture card's USB
+     * driver): the reading's frames, a few a second, don't go to it as well.
+     */
+    @Volatile
+    var livePreview = false
+
+    /** the live preview's own thread, and when it last took a frame */
+    private val liveWorker by lazy { Executors.newSingleThreadExecutor { r -> Thread(r, "reader-live").apply { isDaemon = true } } }
+    private val liveBusy = AtomicBoolean(false)
+
+    @Volatile
+    private var liveAt = 0L
+
     /** The preview's own thread (the threaded stream option): the reading doesn't wait for the preview's picture. */
     private val previewWorker by lazy { Executors.newSingleThreadExecutor { r -> Thread(r, "reader-preview").apply { isDaemon = true } } }
     private val previewBusy = AtomicBoolean(false)
@@ -108,7 +122,7 @@ class Reader(private val core: Core) {
                 frameSize = "${snap.width}x${snap.height}"
                 val rgba = snap.rgba()
                 last = Triple(rgba, snap.width, snap.height)
-                preview?.let { show -> if (opts.threaded) previewLater(rgba, snap.width, snap.height, show) else small(rgba, snap.width, snap.height)?.let { shown++; show(it) } }
+                if (!livePreview) preview?.let { show -> if (opts.threaded) previewLater(rgba, snap.width, snap.height, show) else small(rgba, snap.width, snap.height)?.let { shown++; show(it) } }
                 val wait = core.processFrame(rgba, snap.width, snap.height)
                 lastMs = SystemClock.elapsedRealtime() - start
                 // (a hot phone reads less often: see heatFactor; the stream's read rate, when set, is the most)
@@ -119,6 +133,37 @@ class Reader(private val core: Core) {
                 nextAt = SystemClock.elapsedRealtime() + 1000
             } finally {
                 busy.set(false)
+            }
+        }
+    }
+
+    /**
+     * A frame for the preview only, up to [LIVE_MS] apart (on the producer's thread), while a
+     * preview is on screen: [copy] takes what the picture needs while the frame is still there, and
+     * what it returns makes the picture on the preview's own thread. One still being made: this
+     * frame is skipped, so the stream never waits for the preview.
+     */
+    fun offerPreview(copy: () -> () -> Bitmap?) {
+        val show = preview ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - liveAt < LIVE_MS || !liveBusy.compareAndSet(false, true)) return
+        liveAt = now
+        val make = try {
+            copy()
+        } catch (e: RuntimeException) {
+            liveBusy.set(false)
+            return
+        }
+        liveWorker.execute {
+            try {
+                make()?.let {
+                    shown++
+                    show(it)
+                }
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "preview failed", e)
+            } finally {
+                liveBusy.set(false)
             }
         }
     }
@@ -168,10 +213,14 @@ class Reader(private val core: Core) {
         noPicture()
         worker.shutdown()
         if (options.threaded) previewWorker.shutdown()
+        if (livePreview) liveWorker.shutdown()
     }
 
     companion object {
         private const val TAG = "Reader"
+
+        /** the live preview's pace: up to 30 frames a second */
+        private const val LIVE_MS = 33L
 
         /** The frame at most 960 pixels wide, for the preview. */
         fun small(rgba: ByteArray, w: Int, h: Int): Bitmap? = try {
