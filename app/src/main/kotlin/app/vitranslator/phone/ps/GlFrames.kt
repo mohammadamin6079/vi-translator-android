@@ -42,7 +42,8 @@ class GlFrames(
     private val levels: Levels = Levels.none(),
     private val onFrame: (Frame) -> Unit,
 ) {
-    private val thread = HandlerThread("ps-gl").apply { start() }
+    // (the picture's conversion, for every frame: at the display's priority, also with the screen off)
+    private val thread = HandlerThread("ps-gl", android.os.Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
 
     private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
