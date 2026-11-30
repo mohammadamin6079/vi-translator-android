@@ -77,13 +77,14 @@ class UvcTest {
     }
 
     @Test
-    fun a1080pCardStreams1080p60InMjpeg() {
+    fun a1080pCardStreams1080p30InMjpeg() {
         val c = UvcFormats.candidates(UvcFormats.parse(card()), big = false)
-        assertEquals(Mode(Kind.MJPEG, 1920, 1080, 60), c[0])
-        assertEquals(Mode(Kind.MJPEG, 1920, 1080, 30), c[1])
+        // (30 before 60: the preview shows 30 at most, and 60 makes the card squeeze each JPEG harder)
+        assertEquals(Mode(Kind.MJPEG, 1920, 1080, 30), c[0])
+        assertEquals(Mode(Kind.MJPEG, 1920, 1080, 60), c[1])
         // (then MJPEG at 720p before YUY2 at 1080p, which is only 5 fps; 4K, too big, last)
-        assertEquals(Mode(Kind.MJPEG, 1280, 720, 60), c[2])
-        assertEquals(Mode(Kind.MJPEG, 1280, 720, 30), c[3])
+        assertEquals(Mode(Kind.MJPEG, 1280, 720, 30), c[2])
+        assertEquals(Mode(Kind.MJPEG, 1280, 720, 60), c[3])
         assertEquals(Mode(Kind.YUY2, 1920, 1080, 5), c[4])
         assertEquals(Mode(Kind.MJPEG, 3840, 2160, 30), c.last())
     }
@@ -122,7 +123,7 @@ class UvcTest {
             .bytes()
         val c = UvcFormats.candidates(UvcFormats.parse(raw), big = false)
         assertEquals(
-            listOf(Mode(Kind.MJPEG, 1920, 1080, 30), Mode(Kind.MJPEG, 1920, 1080, 25), Mode(Kind.MJPEG, 1920, 1080, 20), Mode(Kind.MJPEG, 1280, 720, 60), Mode(Kind.MJPEG, 1280, 720, 30)),
+            listOf(Mode(Kind.MJPEG, 1920, 1080, 30), Mode(Kind.MJPEG, 1920, 1080, 25), Mode(Kind.MJPEG, 1920, 1080, 20), Mode(Kind.MJPEG, 1280, 720, 30), Mode(Kind.MJPEG, 1280, 720, 60)),
             c.take(5),
         )
     }

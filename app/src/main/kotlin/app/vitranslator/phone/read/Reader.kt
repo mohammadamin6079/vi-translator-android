@@ -72,12 +72,31 @@ class Reader(private val core: Core) {
     @Volatile
     var livePreview = false
 
-    /** the live preview's own thread, and when it last took a frame */
-    private val liveWorker by lazy { Executors.newSingleThreadExecutor { r -> Thread(r, "reader-live").apply { isDaemon = true } } }
+    /**
+     * the live preview's own thread, and when it last took a frame. It runs below the reading's
+     * priority: a 1080p JPEG decoded up to 30 times a second competes with the reading (its own
+     * decode and ML Kit) for the processor, and the translation comes first (1.3.7 and 1.3.8: with
+     * the picture full screen at 1080p, the reading fell behind and the translations stopped).
+     */
+    private val liveWorker by lazy {
+        Executors.newSingleThreadExecutor { r ->
+            Thread({
+                try {
+                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT + LIVE_NICE)
+                } catch (_: Exception) {
+                }
+                r.run()
+            }, "reader-live").apply { isDaemon = true }
+        }
+    }
     private val liveBusy = AtomicBoolean(false)
 
     @Volatile
     private var liveAt = 0L
+
+    /** when the last preview picture was handed to the screen and not yet put up there (0: none waiting) */
+    @Volatile
+    private var liveHandedAt = 0L
 
     /** The preview's own thread (the threaded stream option): the reading doesn't wait for the preview's picture. */
     private val previewWorker by lazy { Executors.newSingleThreadExecutor { r -> Thread(r, "reader-preview").apply { isDaemon = true } } }
@@ -152,7 +171,12 @@ class Reader(private val core: Core) {
     fun offerPreview(copy: () -> () -> Bitmap?) {
         val show = preview ?: return
         val now = SystemClock.elapsedRealtime()
-        if (now - liveAt < LIVE_MS || !liveBusy.compareAndSet(false, true)) return
+        if (now - liveAt < LIVE_MS) return
+        // (the screen hasn't put up the last one yet: no new one, so the main thread never has a queue
+        // of pictures to draw, and the few bitmaps the pictures are made in are never drawn while reused)
+        val handed = liveHandedAt
+        if (handed != 0L && now - handed < LIVE_WAIT_MS) return
+        if (!liveBusy.compareAndSet(false, true)) return
         liveAt = now
         val make = try {
             copy()
@@ -164,6 +188,7 @@ class Reader(private val core: Core) {
             try {
                 make()?.let {
                     shown++
+                    liveHandedAt = SystemClock.elapsedRealtime()
                     show(it)
                 }
             } catch (e: RuntimeException) {
@@ -172,6 +197,11 @@ class Reader(private val core: Core) {
                 liveBusy.set(false)
             }
         }
+    }
+
+    /** The screen put up the last picture [offerPreview] gave it (on the main thread): the next one may come. */
+    fun previewDrawn() {
+        liveHandedAt = 0L
     }
 
     /** The preview's picture on its own thread; one still being made: this one is skipped (the next reading brings another). */
@@ -227,6 +257,12 @@ class Reader(private val core: Core) {
 
         /** the live preview's pace: up to 30 frames a second */
         private const val LIVE_MS = 33L
+
+        /** how long a preview picture handed to the screen is waited for before the next one is made anyway */
+        private const val LIVE_WAIT_MS = 500L
+
+        /** the live preview thread's niceness over the reading's (higher: less of the processor when both want it) */
+        private const val LIVE_NICE = 4
 
         /** the Play tab's preview: 960 pixels wide is plenty for it */
         const val PREVIEW_WIDTH = 960

@@ -364,6 +364,12 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
 
     // ---- what's happening
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // (the phone turned sideways on Play: the picture full screen, as a video player does)
+        if (loaded) (panel as? PlayPanel)?.turned(newConfig.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+    }
+
     override fun onResume() {
         super.onResume()
         Live.watch(this)
@@ -394,7 +400,12 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
     /** The preview gets frames while it is on screen and switched on. */
     private fun wirePreview() {
         val p = panel as? PlayPanel
-        App.reader?.preview = if (p != null && Prefs(this).preview) { bmp: Bitmap -> main.post { p.picture(bmp) } } else null
+        App.reader?.preview = if (p != null && Prefs(this).preview) { bmp: Bitmap ->
+            main.post {
+                p.picture(bmp)
+                App.reader?.previewDrawn()
+            }
+        } else null
     }
 
     private val tick = object : Runnable {
