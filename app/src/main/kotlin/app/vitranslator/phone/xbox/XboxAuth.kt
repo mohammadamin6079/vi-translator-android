@@ -26,30 +26,40 @@ object XboxAuth {
         return DeviceCode(c.deviceCode, c.userCode, c.verificationUri, c.intervalS.toInt(), System.currentTimeMillis() + c.expiresInS.toLong() * 1000)
     }
 
+    /** How a wait for the code's sign-in ended. */
+    sealed class SignIn {
+        object Done : SignIn()
+        object Cancelled : SignIn()
+        /** Microsoft's reason ("expired_token", "access_denied" …; "expired_token" too when the code ran out here) */
+        data class Failed(val reason: String) : SignIn()
+    }
+
     /**
-     * Waits for the user to enter [dc] (blocking, polling as Microsoft asks): true once signed in,
-     * false if the code expired, was declined, or [cancelled] said stop.
+     * Waits for the user to enter [dc] (blocking, polling as Microsoft asks) until signed in, the code
+     * expired or was refused (Microsoft's reason), or [cancelled] said stop. A failed ask (no network
+     * for a moment, a server hiccup) keeps the wait going: only Microsoft's own refusal ends it.
      */
-    fun waitForSignIn(ctx: Context, dc: DeviceCode, cancelled: () -> Boolean): Boolean {
+    fun waitForSignIn(ctx: Context, dc: DeviceCode, cancelled: () -> Boolean): SignIn {
         var interval = dc.intervalS
-        while (!cancelled() && System.currentTimeMillis() < dc.expiresAt) {
+        while (System.currentTimeMillis() < dc.expiresAt) {
+            if (cancelled()) return SignIn.Cancelled
             Thread.sleep(interval * 1000L)
-            if (cancelled()) return false
+            if (cancelled()) return SignIn.Cancelled
             try {
                 when (val p = xboxPollCode(dc.deviceCode)) {
                     is XboxPoll.Pending -> Unit
                     is XboxPoll.SlowDown -> interval += 5
                     is XboxPoll.Done -> {
                         keep(ctx, p.refreshToken)
-                        return true
+                        return SignIn.Done
                     }
-                    is XboxPoll.Failed -> return false
+                    is XboxPoll.Failed -> return SignIn.Failed(p.reason)
                 }
             } catch (e: XboxException) {
                 // (no network for a moment: keep waiting)
             }
         }
-        return false
+        return SignIn.Failed("expired_token")
     }
 
     fun signedIn(ctx: Context): Boolean = prefs(ctx).getString("refresh", null) != null

@@ -175,13 +175,13 @@ class XboxLink(private val h: Host, private val redraw: () -> Unit) {
                     redraw()
                 }
                 // (a newer code, or leaving Setup, ends this wait)
-                val ok = XboxAuth.waitForSignIn(h.act, dc) { cancelled || code !== dc }
+                val r = XboxAuth.waitForSignIn(h.act, dc) { cancelled || code !== dc }
                 h.ui {
                     if (code === dc) {
                         code = null
-                        if (!ok) codeError = T("The code expired or the sign-in was declined. Get a new code.")
+                        if (r is XboxAuth.SignIn.Failed) codeError = signInError(r.reason)
                         redraw()
-                        if (ok) listConsoles()
+                        if (r == XboxAuth.SignIn.Done) listConsoles()
                     }
                 }
             } catch (e: Exception) {
@@ -191,6 +191,13 @@ class XboxLink(private val h: Host, private val redraw: () -> Unit) {
                 }
             }
         }
+    }
+
+    /** What Microsoft's reason for ending the code's wait means (RFC 8628's names; others shown as they are). */
+    private fun signInError(reason: String): String = when (reason) {
+        "expired_token" -> T("The code expired. Get a new code.")
+        "access_denied", "authorization_declined" -> T("The sign-in was declined. Get a new code.")
+        else -> T("Microsoft refused the sign-in: {reason}. Get a new code.", "reason" to reason)
     }
 
     // ---- 2. the console
