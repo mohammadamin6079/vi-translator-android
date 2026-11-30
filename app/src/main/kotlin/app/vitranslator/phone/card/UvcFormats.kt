@@ -36,7 +36,7 @@ object UvcFormats {
     private const val VS_FORMAT_MJPEG = 0x06
     private const val VS_FRAME_MJPEG = 0x07
 
-    /** the rates the app asks for, best first (a card's own odd rates are taken when they're all it has) */
+    /** the rates the app can ask for in a card's continuous range (a card's own odd rates are taken when they're all it has; [rateScore] orders them) */
     private val WANTED_FPS = listOf(60, 30)
 
     /**
@@ -144,7 +144,7 @@ object UvcFormats {
      * full rate over any USB link and what other USB camera apps read them with (MJPEG 1920x1080,
      * then 1280x720); then the uncompressed ones in that range at 25 fps or more (they need a fast
      * USB link); then the rest. In each: the largest picture (larger than the limit counts less),
-     * then the highest rate up to 60, then MJPEG. Up to [most].
+     * then MJPEG, then the rate ([rateScore]: 30 before 60). Up to [most].
      */
     fun candidates(formats: List<Format>, big: Boolean, most: Int = 8): List<Mode> {
         val limit = if (big) 3840L * 2160 else 1920L * 1080
@@ -154,7 +154,7 @@ object UvcFormats {
             for (fr in f.frames) {
                 val sizeScore = if (fr.area <= limit) fr.area else limit - (fr.area - limit) / 4
                 for (fps in fr.fps.ifEmpty { listOf(0) }) {
-                    val rate = if (fps == 0) 30 else fps.coerceAtMost(60)
+                    val rate = if (fps == 0) 30 else fps
                     val kindScore = if (kind == Kind.MJPEG) 2 else 1
                     val inRange = fr.area in MIN_AREA..limit
                     val tier = when {
@@ -162,11 +162,25 @@ object UvcFormats {
                         inRange && rate >= 25 -> 1
                         else -> 0
                     }
-                    modes.add(Mode(kind, fr.width, fr.height, fps) to (tier * TIER + sizeScore * 1000 + rate * 10L + kindScore))
+                    // (at the same size: MJPEG, then the rate)
+                    modes.add(Mode(kind, fr.width, fr.height, fps) to (tier * TIER + sizeScore * 1000 + kindScore * 300L + rateScore(rate)))
                 }
             }
         }
         return modes.sortedByDescending { it.second }.map { it.first }.distinct().take(most)
+    }
+
+    /**
+     * How good a frame rate is for the app (higher first; under 300 so it never outweighs a size or MJPEG):
+     * 30 (25 to 30) first, then up to 60, then slower ones. The preview shows at most 30 frames a
+     * second and the reading takes about 4, so 60 only doubles what crosses the USB link and what
+     * the phone takes in, and over a USB 2 link the card squeezes each JPEG harder to fit twice the
+     * frames, which blurs the subtitles the app reads.
+     */
+    private fun rateScore(fps: Int): Int = when {
+        fps in 25..30 -> 200 + fps
+        fps > 30 -> 100 + fps.coerceAtMost(60)
+        else -> fps
     }
 
     /** 1280x720: smaller pictures are tried last */

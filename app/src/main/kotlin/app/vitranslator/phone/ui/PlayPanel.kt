@@ -66,6 +66,10 @@ class PlayPanel(h: Host) : Panel(h) {
     /** the picture full screen, while open: its translations follow the preview's */
     private var full: PreviewView? = null
 
+    /** the full screen picture's window, and whether turning the phone sideways opened it (turning it back closes it) */
+    private var fullDialog: Dialog? = null
+    private var fullByTurning = false
+
     /** the live translations full screen, while open */
     private var liveFull: LiveFull? = null
 
@@ -209,7 +213,11 @@ class PlayPanel(h: Host) : Panel(h) {
         }
         val had = preview.picture != null
         preview.picture = b
-        if (!had) stageMessage()
+        if (!had) {
+            stageMessage()
+            // (the phone already sideways when the picture came: full screen now)
+            if (h.act.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) turned(true)
+        }
     }
 
     override fun tick() {
@@ -366,6 +374,7 @@ class PlayPanel(h: Host) : Panel(h) {
     }
 
     override fun close() {
+        fullDialog?.dismiss()
         tvPage.destroy()
     }
 
@@ -399,12 +408,28 @@ class PlayPanel(h: Host) : Panel(h) {
     }
 
     /**
+     * The phone turned sideways ([landscape]) or upright again. Sideways, the Play tab's picture is
+     * as wide as the screen, so its bottom (where the subtitles and their translations are) is below
+     * the screen's edge: the picture opens full screen instead, whole, with its translations. Turned
+     * upright again, that full screen closes (the one opened with its button stays).
+     */
+    fun turned(landscape: Boolean) {
+        if (landscape) {
+            if (fullDialog == null && preview.picture != null && Prefs(h.act).preview) fullScreen(byTurning = true)
+        } else if (fullByTurning) {
+            fullDialog?.dismiss()
+        }
+    }
+
+    /**
      * The picture full screen, sideways (the desktop's full-screen preview), centred, with what each
      * area shows now drawn over it (Core.onScreen: gone when the game's text goes). The preview's
      * frames reach it through [picture], at up to the screen's width (the Play tab's smaller preview
-     * takes them at half size); the Play tab's own preview waits meanwhile.
+     * takes them at half size); the Play tab's own preview waits meanwhile. Opened by turning the
+     * phone ([byTurning]): it follows the phone, and closes when it's upright again.
      */
-    private fun fullScreen() {
+    private fun fullScreen(byTurning: Boolean = false) {
+        if (fullDialog != null) return
         val d = Dialog(h.act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val big = PreviewView(k, cfg).apply {
@@ -420,16 +445,20 @@ class PlayPanel(h: Host) : Panel(h) {
             setOnClickListener { d.dismiss() }
         })
         val before = h.act.requestedOrientation
-        h.act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (!byTurning) h.act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         d.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         d.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         val dm = h.act.resources.displayMetrics
         Reader.previewWidth = maxOf(dm.widthPixels, dm.heightPixels).coerceIn(Reader.PREVIEW_WIDTH, 1920)
         full = big
+        fullDialog = d
+        fullByTurning = byTurning
         d.setOnDismissListener {
             full = null
+            fullDialog = null
+            fullByTurning = false
             Reader.previewWidth = Reader.PREVIEW_WIDTH
-            h.act.requestedOrientation = before
+            if (!byTurning) h.act.requestedOrientation = before
             big.picture?.let { preview.picture = it }
         }
         d.show()
