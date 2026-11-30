@@ -19,7 +19,9 @@ class Reader(private val core: Core) {
     @Volatile
     var power: android.os.PowerManager? = null
 
-    private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "reader").apply { isDaemon = true } }
+    // (above the default priority: with the screen off the system gives the app's threads less of
+    // the CPU, and the reading is what the translations wait for)
+    private val worker = Executors.newSingleThreadExecutor { r -> Thread(urgent(r), "reader").apply { isDaemon = true } }
     private val busy = AtomicBoolean(false)
 
     @Volatile
@@ -224,6 +226,16 @@ class Reader(private val core: Core) {
 
     companion object {
         private const val TAG = "Reader"
+
+        /** [r] at the display's thread priority (a stream's threads: as the system's own video players). */
+        fun urgent(r: Runnable) = Runnable {
+            try {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY)
+            } catch (e: Exception) {
+                // (refused: the default priority)
+            }
+            r.run()
+        }
 
         /** the live preview's pace: up to 30 frames a second */
         private const val LIVE_MS = 33L

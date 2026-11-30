@@ -15,7 +15,7 @@ import org.webrtc.VideoFrame
  */
 class XboxFrame(private val frame: VideoFrame, private val levels: Levels) : Frame {
     override fun snapshot(): Snapshot {
-        val i420 = frame.buffer.toI420() ?: throw IllegalStateException("no I420 picture")
+        val i420 = i420() ?: throw IllegalStateException("no I420 picture")
         try {
             val w = i420.width
             val h = i420.height
@@ -37,11 +37,34 @@ class XboxFrame(private val frame: VideoFrame, private val levels: Levels) : Fra
      */
     override fun snapshotLater(done: (Snapshot?) -> Unit) {
         val i420 = try {
-            frame.buffer.toI420()
+            i420()
         } catch (e: RuntimeException) {
             null
         }
         done(i420?.let { I420Snapshot(it, levels) })
+    }
+
+    /**
+     * The picture as I420, at most [MAX_HEIGHT] lines: the Xbox streams at the console's own video
+     * setting (1440p when it's set to 4K, even with 1080p chosen here), and every line more is copied
+     * from the GPU and converted on the CPU for each frame read, for no better reading (the game's
+     * text is read at 1080p, as the PS5's). A bigger picture is scaled down on the GPU, in the copy.
+     */
+    private fun i420(): VideoFrame.I420Buffer? {
+        val b = frame.buffer
+        if (b.height <= MAX_HEIGHT) return b.toI420()
+        val w = (b.width.toLong() * MAX_HEIGHT / b.height).toInt() and 1.inv()
+        val scaled = b.cropAndScale(0, 0, b.width, b.height, w, MAX_HEIGHT)
+        try {
+            return scaled.toI420()
+        } finally {
+            scaled.release()
+        }
+    }
+
+    companion object {
+        /** the tallest picture the reader is given */
+        const val MAX_HEIGHT = 1080
     }
 
     private fun bytes(b: java.nio.ByteBuffer, size: Int): ByteArray {

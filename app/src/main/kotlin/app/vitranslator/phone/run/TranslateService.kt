@@ -54,6 +54,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
     private val main = Handler(Looper.getMainLooper())
     private var wake: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
+    private var wifiLowLatency: WifiManager.WifiLock? = null
     private var stream: PsStream? = null
     private var xbox: XboxStream? = null
     /** the Xbox's stream paused while the console shows Home (so games keep HDR and Atmos on the TV) */
@@ -133,10 +134,16 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
         Live.set(Live.State.STARTING, null)
         val pm = getSystemService(PowerManager::class.java)
         wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "vit:translate").apply { acquire(6 * 60 * 60 * 1000L) }
+        // Wi-Fi without power saving, also with the screen off. Android's low-latency lock (10+) only
+        // works while the app is in front with the screen on: on its own, the screen off put Wi-Fi back
+        // in power save, and a 1080p+ stream then came in bursts, late (Huawei P30, Android 10). The
+        // high-performance lock keeps it awake in the background (Android 13 and older; from 14 the
+        // system ignores it and keeps a foreground service's Wi-Fi up itself); low latency on top
+        // while the app is in front.
         val wm = applicationContext.getSystemService(WifiManager::class.java)
         @Suppress("DEPRECATION")
-        val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
-        wifi = wm.createWifiLock(mode, "vit:translate").apply { acquire() }
+        wifi = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "vit:translate").apply { acquire() }
+        if (Build.VERSION.SDK_INT >= 29) wifiLowLatency = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "vit:translate-ll").apply { acquire() }
 
         val prefs = Prefs(this)
         Thread {
@@ -400,6 +407,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
         App.streamStats = null
         wake?.takeIf { it.isHeld }?.release()
         wifi?.takeIf { it.isHeld }?.release()
+        wifiLowLatency?.takeIf { it.isHeld }?.release()
         if (Live.state != Live.State.FAILED && Live.state != Live.State.ENDED) Live.set(Live.State.IDLE, null)
         super.onDestroy()
     }
