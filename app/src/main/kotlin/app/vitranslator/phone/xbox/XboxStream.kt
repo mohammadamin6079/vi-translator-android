@@ -75,7 +75,11 @@ class XboxStream(
 
     enum class State { CONNECTING, STREAMING, ENDED, FAILED }
 
-    private val worker: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "xbox-stream").apply { isDaemon = true } }
+    // (nothing scheduled runs after Stop: a delayed task would otherwise still run once the worker is shut down)
+    private val worker: ScheduledExecutorService = (Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "xbox-stream").apply { isDaemon = true } } as java.util.concurrent.ScheduledThreadPoolExecutor).apply {
+        executeExistingDelayedTasksAfterShutdownPolicy = false
+        continueExistingPeriodicTasksAfterShutdownPolicy = false
+    }
 
     @Volatile
     private var stopped = false
@@ -89,6 +93,7 @@ class XboxStream(
     private var factory: PeerConnectionFactory? = null
     private var pc: PeerConnection? = null
     private var video: VideoTrack? = null
+    private var sink: org.webrtc.VideoSink? = null
 
     /** The picture's black and white, measured on its frames (not the PS5's: see Levels). */
     private val levels = Levels.xbox()
@@ -124,8 +129,11 @@ class XboxStream(
     }
 
     fun stop() {
-        if (stopped) return
-        stopped = true
+        // (once: Stop, the service ending and a failure may all come at the same time, from different threads)
+        synchronized(this) {
+            if (stopped) return
+            stopped = true
+        }
         // (a session still getting ready gives up at once: its wait is on the worker)
         session?.let { s ->
             Thread({
@@ -468,9 +476,9 @@ class XboxStream(
             when (val t = receiver.track()) {
                 is VideoTrack -> {
                     video = t
-                    t.addSink { frame ->
+                    val k = org.webrtc.VideoSink { frame ->
                         // (stopped: the reader is closed; WebRTC's decoder thread, so nothing thrown back)
-                        if (stopped) return@addSink
+                        if (stopped) return@VideoSink
                         frames++
                         if (!streaming) {
                             streaming = true
@@ -482,6 +490,8 @@ class XboxStream(
                             Log.w(TAG, "frame", e)
                         }
                     }
+                    sink = k
+                    t.addSink(k)
                 }
                 // (the console's sound isn't played)
                 else -> t?.setEnabled(false)
@@ -527,6 +537,9 @@ class XboxStream(
     private fun close() {
         // the peer first (its callbacks and frames end), then the session on Microsoft's side
         try {
+            // (the frames end here: WebRTC waits for a frame being handed over, so none reaches the reader after this)
+            sink?.let { k -> video?.removeSink(k) }
+            sink = null
             video = null
             channels.values.forEach { it.unregisterObserver(); it.close(); it.dispose() }
             channels.clear()
