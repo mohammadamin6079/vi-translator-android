@@ -432,16 +432,38 @@ class PlayPanel(h: Host) : Panel(h) {
         if (fullDialog != null) return
         val d = Dialog(h.act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        // As on the desktop: the translations over the picture are the core's own drawing (its TV page:
+        // game pages, menus, the map and the buttons as well as the lines), the same size as the picture.
+        val url = overlayUrl
         val big = PreviewView(k, cfg).apply {
             picture = preview.picture
             shown = preview.shown
             rtl = preview.rtl
-            // (drawn here even where the Play tab shows the core's TV page over its preview)
-            drawText = true
+            // (without the core's page, the picture draws the lines itself)
+            drawText = url == null
+        }
+        val page = url?.let { u ->
+            @android.annotation.SuppressLint("SetJavaScriptEnabled")
+            val w = android.webkit.WebView(h.act).apply {
+                setBackgroundColor(Color.TRANSPARENT)
+                settings.javaScriptEnabled = true
+                isClickable = false
+                isFocusable = false
+                loadUrl(u)
+            }
+            w
+        }
+        // (the picture and its page together, the page exactly over the picture; a tap anywhere closes)
+        val stage = object : FrameLayout(h.act) {
+            override fun onInterceptTouchEvent(ev: android.view.MotionEvent?): Boolean = true
+        }.apply {
+            addView(big, FrameLayout.LayoutParams(-2, -2))
+            page?.let { addView(it, FrameLayout.LayoutParams(-1, -1)) }
+            setOnClickListener { d.dismiss() }
         }
         d.setContentView(FrameLayout(h.act).apply {
             setBackgroundColor(Color.BLACK)
-            addView(big, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            addView(stage, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             setOnClickListener { d.dismiss() }
         })
         val before = h.act.requestedOrientation
@@ -458,6 +480,7 @@ class PlayPanel(h: Host) : Panel(h) {
             fullDialog = null
             fullByTurning = false
             Reader.previewWidth = Reader.PREVIEW_WIDTH
+            page?.destroy()
             if (!byTurning) h.act.requestedOrientation = before
             big.picture?.let { preview.picture = it }
         }
