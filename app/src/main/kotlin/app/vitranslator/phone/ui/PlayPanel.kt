@@ -25,9 +25,10 @@ import app.vitranslator.phone.run.TranslateService
 import app.vitranslator.phone.xbox.XboxActivity
 
 /**
- * Play, as on the desktop: start (the phone's own step: it connects to the console), the picture with
- * the read areas and their translations, what is running at a glance (picture source, language,
- * read areas, each with Change), and the live translations.
+ * Home: the picture with the read areas and their translations, what is happening (ready or
+ * translating, the picture source, the translator, the read areas), one big Start / Stop (the phone's
+ * own step: it connects to the console), the Overlays and Live translations switches, where the
+ * translations show, and the live translations.
  */
 class PlayPanel(h: Host) : Panel(h) {
     private val start: TextView
@@ -56,6 +57,17 @@ class PlayPanel(h: Host) : Panel(h) {
     /** the stream's video as it plays ([app.vitranslator.phone.ps.VideoOut]), under the preview */
     private val video = android.view.SurfaceView(h.act)
     private val glance = k.column()
+    private val statusDot = View(h.act)
+    private val statusText = k.text("", k.base - 1f, k.text, k.bold).apply {
+        maxLines = 2
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+    private val title = k.text("", k.base + 15f, k.text, k.heavy).apply { setLineSpacing(0f, 1f) }
+    private val profileChip = k.text("", k.base - 1f, k.text, k.bold).apply {
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        maxWidth = k.dp(150)
+    }
     /** where the translations are shown, each switched on or off at once (the desktop's Play "Show on" card) */
     private val outputs = k.column()
     private var tvs: List<app.vitranslator.phone.core.Tv> = emptyList()
@@ -79,10 +91,37 @@ class PlayPanel(h: Host) : Panel(h) {
     private var liveFull: LiveFull? = null
 
     init {
-        // ---- start / stop
-        start = k.button(T("Start translating"), primary = true, icon = R.drawable.ic_play) { startOrStop() }
-        startNote = k.muted("", small = true).apply { setPadding(0, k.dp(6), 0, 0) }
-        add(k.card(14, start, startNote))
+        // ---- who we are, and the game profile in use (to its screen)
+        val logo = android.widget.ImageView(h.act).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            background = k.round(Color.TRANSPARENT, 12)
+            layoutParams = LinearLayout.LayoutParams(k.dp(40), k.dp(40))
+        }
+        profileChip.apply {
+            setCompoundDrawablesRelativeWithIntrinsicBounds(k.tinted(R.drawable.ic_profile, k.text, 18), null, null, null)
+            compoundDrawablePadding = k.dp(8)
+            background = k.round(k.panel, 999, k.line)
+            setPadding(k.dp(14), k.dp(10), k.dp(14), k.dp(10))
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            contentDescription = T("Game profile")
+            setOnClickListener { h.go("profile") }
+        }
+        add(k.row(logo, k.grow(k.text("VI Translator", k.base + 4f, k.text, k.heavy)), profileChip, gap = 12).apply {
+            setPadding(0, k.dp(10), 0, k.dp(2))
+        })
+
+        // ---- start / stop (added under the state, below)
+        start = k.button(T("Start translating"), primary = true, icon = R.drawable.ic_play) { startOrStop() }.apply {
+            textSize = k.base + 3f
+            minHeight = k.dp(62)
+        }
+        startNote = k.muted("", small = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(k.dp(8), k.dp(8), k.dp(8), 0)
+        }
 
         // ---- the picture
         stageMsg = k.column().apply { gravity = Gravity.CENTER }
@@ -102,7 +141,7 @@ class PlayPanel(h: Host) : Panel(h) {
             gap = 8,
         )
         val stage = FrameLayout(h.act).apply {
-            background = k.round(k.stage, 14, k.line)
+            background = k.round(k.stage, 22, k.line)
             clipToOutline = true
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
             // (the stream's video, under the preview: drawn there by the stream itself, every frame)
@@ -114,7 +153,7 @@ class PlayPanel(h: Host) : Panel(h) {
             addView(stageMsg, FrameLayout.LayoutParams(-1, -1))
             addView(stats, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
             addView(streamLine, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(0, 0, k.dp(100), 0) })
-            addView(buttons, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(k.dp(10), k.dp(10), k.dp(10), k.dp(10)) })
+            addView(buttons, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(k.dp(10), k.dp(10), k.dp(10), k.dp(10)) })
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(12) }
         }
         preview.tapped = { id -> preview.selected = id }
@@ -125,9 +164,34 @@ class PlayPanel(h: Host) : Panel(h) {
         pinOver(tvPage, preview)
         add(stage)
 
-        // ---- at a glance
-        add(glance.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(4) } })
-        add(outputs.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(10) } })
+        // ---- what is happening: the state, its title, then the source, the translator and the read areas
+        statusDot.layoutParams = LinearLayout.LayoutParams(k.dp(8), k.dp(8))
+        add(k.row(statusDot, statusText, gap = 8).apply {
+            background = k.round(k.panel, 999, k.line)
+            setPadding(k.dp(14), k.dp(8), k.dp(14), k.dp(8))
+            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { topMargin = k.dp(18) }
+        })
+        add(title.apply { setPadding(0, k.dp(10), 0, k.dp(6)) })
+        add(glance)
+        add(start.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(14) } })
+        add(startNote)
+
+        // ---- the quick switches (the desktop header's): over the game, and the live translations
+        val overlays = toggleCard(R.drawable.ic_show, T("Overlays"), cfg.bool("overlays_enabled", true)) {
+            cfg.put("overlays_enabled", it)
+            listTvs()
+        }
+        val live = toggleCard(R.drawable.ic_translator, T("Live translations"), cfg.bool("live_translations", true)) {
+            cfg.put("live_translations", it)
+            refresh()
+        }
+        add(LinearLayout(h.act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(overlays, LinearLayout.LayoutParams(0, -1, 1f))
+            addView(live, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = k.dp(12) })
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(18) }
+        })
+        add(outputs.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(12) } })
 
         // ---- live translations
         paused = k.badge(T("Paused"))
@@ -145,7 +209,27 @@ class PlayPanel(h: Host) : Panel(h) {
             },
             k.iconButton(R.drawable.ic_fullscreen, T("Live translations full screen")) { liveFullScreen() },
         )
-        add(k.card(14, head, k.gap(6), log).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(12) } })
+        add(k.box(14, head, k.gap(6), log).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(12) } })
+    }
+
+    /** A quick switch as a card: its icon, its switch, its name, and whether it is on. */
+    private fun toggleCard(icon: Int, name: String, on: Boolean, changed: (Boolean) -> Unit): View {
+        val state = k.text(T(if (on) "Turned on" else "Turned off"), k.base - 1.5f, k.muted)
+        lateinit var sw: SwitchRow
+        sw = k.switch("", on, small = true) {
+            state.text = T(if (it) "Turned on" else "Turned off")
+            changed(it)
+        }.apply { contentDescription = name }
+        return k.column(
+            k.row(k.iconChip(icon, k.accentUi, 40, 20), k.grow(View(h.act)), sw, gap = 8),
+            k.text(name, k.base + 1f, k.text, k.heavy).apply { setPadding(0, k.dp(10), 0, 0) },
+            state,
+        ).apply {
+            background = k.round(k.panel, 22, k.line)
+            setPadding(k.dp(14), k.dp(14), k.dp(14), k.dp(14))
+            isClickable = true
+            setOnClickListener { sw.performClick() }
+        }
     }
 
     override fun refresh() {
@@ -164,9 +248,20 @@ class PlayPanel(h: Host) : Panel(h) {
         if (overlayUrl == null) preview.drawText = cfg.bool("device_overlays", true)
         val running = Live.state in listOf(Live.State.STARTING, Live.State.CONNECTING, Live.State.READING)
         start.text = if (running) T("Stop") else T("Start translating")
-        start.background = if (running) k.round(k.panel2, 9, k.line) else k.sunset(9)
+        start.background = if (running) k.round(k.panel2, 999, k.muted, 1.5) else k.sunset(999)
         start.setTextColor(if (running) k.text else Color.WHITE)
-        start.setCompoundDrawablesRelativeWithIntrinsicBounds(if (running) null else k.tinted(R.drawable.ic_play, Color.WHITE, 16), null, null, null)
+        start.setCompoundDrawablesRelativeWithIntrinsicBounds(if (running) k.tinted(R.drawable.ic_stop, k.err, 20) else k.tinted(R.drawable.ic_play, Color.WHITE, 20), null, null, null)
+        // (what is happening: the state in a few words, and the screen's title)
+        val (st, color) = h.status()
+        statusText.text = st
+        statusText.setTextColor(if (Live.state == Live.State.FAILED) k.err else k.text)
+        statusDot.background = k.round(color, 999)
+        title.text = when (Live.state) {
+            Live.State.READING -> T("Translating")
+            Live.State.STARTING, Live.State.CONNECTING -> T("Starting…")
+            else -> T("Ready to translate")
+        }
+        profileChip.text = cfg.activeProfile()?.optString("name").orEmpty().ifEmpty { T("Game profile") }
         val console = Prefs(h.act).console
         startNote.text = when {
             console == "xbox" && Prefs(h.act).xboxWebPlayer -> T("Xbox: Microsoft's Remote Play player opens; keep the phone's screen on while playing.")
@@ -251,7 +346,7 @@ class PlayPanel(h: Host) : Panel(h) {
         streamLine.visibility = if (streamLine.text.isEmpty()) View.GONE else View.VISIBLE
     }
 
-    // ---- what is running, at a glance (the desktop's .glance cards)
+    // ---- what is running, at a glance: the source, the translator and the read areas, each to its screen
     private fun glance() {
         glance.removeAllViews()
         val console = Prefs(h.act).console
@@ -267,14 +362,32 @@ class PlayPanel(h: Host) : Panel(h) {
             Live.state == Live.State.READING -> T("Reading the game")
             else -> ""
         }
-        glance.addView(glanceCard(R.drawable.ic_source, T("Picture source"), source, sourceNote) { h.go("source") })
+        glance.addView(glanceLine(R.drawable.ic_source, T("Picture source"), source + if (sourceNote.isEmpty()) "" else " · $sourceNote") { h.go("source") })
         val lang = langs.firstOrNull { it.code == cfg.str("target_lang", "ar") }
         val engine = Schema.engineName(cfg.str("engine", "local"))
-        glance.addView(glanceCard(R.drawable.ic_translator, T("Language"), lang?.name ?: cfg.str("target_lang"), engine) { h.go("translator") })
+        glance.addView(glanceLine(R.drawable.ic_translator, T("Language"), (lang?.name ?: cfg.str("target_lang")) + " · " + engine) { h.go("translator") })
         val areas = cfg.areas()
         val names = (0 until areas.length()).map { areas.getJSONObject(it) }.filter { it.optBoolean("enabled", true) }.joinToString(", ") { it.optString("name") }
-        glance.addView(glanceCard(R.drawable.ic_areas, T("Read areas"), names.ifEmpty { "—" }, cfg.activeProfile()?.optString("name") ?: "") { h.go("areas") })
+        glance.addView(glanceLine(R.drawable.ic_areas, T("Read areas"), names.ifEmpty { "—" }) { h.go("areas") })
     }
+
+    private fun glanceLine(icon: Int, key: String, value: String, change: () -> Unit): View =
+        k.row(
+            k.icon(icon, k.orange, 20),
+            k.grow(k.text(value, k.base, k.text).apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+            }),
+            k.chevron(),
+            gap = 12,
+        ).apply {
+            contentDescription = "$key: $value"
+            minimumHeight = k.dp(44)
+            setPadding(0, k.dp(4), 0, k.dp(4))
+            isClickable = true
+            setOnClickListener { change() }
+        }
 
     // ---- Show on: this phone's overlay and each connected TV, each on or off at once while translating
     private fun listTvs() {
@@ -314,31 +427,10 @@ class PlayPanel(h: Host) : Panel(h) {
             small = true,
         ).apply { if (allOff) setTextColor(k.warn) })
         outputs.addView(k.row(ic, k.grow(body), k.link(T("Change")) { h.go("show") }, gap = 12).apply {
-            background = k.round(k.panel, 14, k.line)
+            background = k.round(k.panel, 22, k.line)
             setPadding(k.dp(12), k.dp(12), k.dp(8), k.dp(12))
             gravity = android.view.Gravity.TOP
         })
-    }
-
-    private fun glanceCard(icon: Int, key: String, value: String, note: String, change: () -> Unit): View {
-        val ic = k.icon(icon, k.accentUi, 20).apply {
-            background = k.round(k.accentSoft, 10)
-            setPadding(k.dp(8), k.dp(8), k.dp(8), k.dp(8))
-            layoutParams = LinearLayout.LayoutParams(k.dp(38), k.dp(38))
-            scaleType = android.widget.ImageView.ScaleType.CENTER
-        }
-        val bodyCol = k.column(k.label(key), k.text(value, k.base, k.text, k.bold).apply {
-            maxLines = 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-        })
-        if (note.isNotEmpty()) bodyCol.addView(k.muted(note, small = true))
-        return k.row(ic, k.grow(bodyCol), k.link(T("Change"), change), gap = 12).apply {
-            background = k.round(k.panel, 14, k.line)
-            setPadding(k.dp(12), k.dp(12), k.dp(8), k.dp(12))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(10) }
-            setOnClickListener { change() }
-        }
     }
 
     // ---- the live translations: newest first, the English small above its translation

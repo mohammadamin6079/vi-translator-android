@@ -31,9 +31,10 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * The app, laid out as the desktop app for a phone: the header (who we are, Setup / Play, what's
- * happening, the quick switches, the app's language and light / dark), then either Play (the
- * picture, what is running, the live translations) or Setup (the desktop's tabs, in a strip).
+ * The app, as a phone app: one screen at a time over a floating bottom bar (Home, Translator, Source,
+ * Show on, More). Home shows what is happening and starts or stops translating, with the picture and
+ * the live translations; More leads to the less-used screens (Game profile, Read areas, Game pages,
+ * Snapshot) and the app's own settings.
  */
 class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
     override lateinit var k: Kit
@@ -43,14 +44,12 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
     private val pool = Executors.newCachedThreadPool()
 
     private lateinit var body: FrameLayout
-    private lateinit var status: TextView
-    private lateinit var statusDot: View
     private lateinit var savedLabel: TextView
-    private lateinit var modeSetup: TextView
-    private lateinit var modePlay: TextView
     private lateinit var updateBar: LinearLayout
-    private var mode = "play"
-    private var tab = "source"
+    private lateinit var bar: LinearLayout
+
+    /** the screen shown: one of the bottom bar's, or one of More's (shown with a way back to More) */
+    private var screen = "home"
     private var panel: Panel? = null
     private var coreStatus: String? = null
     private var loaded = false
@@ -62,8 +61,7 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = Prefs(this)
-        mode = savedInstanceState?.getString("mode") ?: prefs.lastMode
-        tab = savedInstanceState?.getString("tab") ?: "source"
+        screen = (savedInstanceState?.getString("screen") ?: prefs.lastScreen).takeIf { it in SCREENS } ?: "home"
         T.load(this, prefs.uiLanguage.ifEmpty { "en" })
         k = Kit(this, prefs.dark)
         window.decorView.setBackgroundColor(k.bg)
@@ -117,8 +115,7 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putString("mode", mode)
-        outState.putString("tab", tab)
+        outState.putString("screen", screen)
     }
 
     // ---- the frame of the screen
@@ -126,224 +123,176 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
     private fun build() {
         cfg.saved = { ok ->
             savedLabel.text = if (ok) T("Saved ✓") else T("Save failed")
+            savedLabel.visibility = View.VISIBLE
             main.removeCallbacks(clearSaved)
             main.postDelayed(clearSaved, 1500)
         }
-        val root = LinearLayout(this).apply {
+        val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(k.bg)
-            layoutDirection = if (T.rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
-        root.addView(header())
         updateBar = k.row().apply {
             background = k.round(k.accentSoft, 0)
             setPadding(k.dp(16), k.dp(8), k.dp(16), k.dp(8))
             visibility = View.GONE
         }
-        root.addView(updateBar)
+        column.addView(updateBar)
         body = FrameLayout(this)
-        root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        column.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        bar = bottomBar()
+        savedLabel = k.text("", k.base - 2f, k.text, k.bold).apply {
+            background = k.round(k.panel2, 999, k.line)
+            setPadding(k.dp(12), k.dp(6), k.dp(12), k.dp(6))
+            visibility = View.GONE
+        }
+        // (the screens scroll under the floating bar: their content ends above it, see open())
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(k.bg)
+            layoutDirection = if (T.rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            addView(column, FrameLayout.LayoutParams(-1, -1))
+            addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(k.dp(14), 0, k.dp(14), k.dp(10)) })
+            addView(savedLabel, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = k.dp(8) })
+        }
         root.clearOfSystemBars()
         setContentView(root)
-        window.statusBarColor = k.panel
+        window.statusBarColor = k.bg
         window.navigationBarColor = k.bg
         @Suppress("DEPRECATION")
         if (!k.dark) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        showMode()
+        showScreen()
         changed()
         showUpdate()
     }
 
-    private val clearSaved = Runnable { savedLabel.text = "" }
+    private val clearSaved = Runnable {
+        savedLabel.text = ""
+        savedLabel.visibility = View.GONE
+    }
 
-    private fun header(): View {
-        val logo = ImageView(this).apply {
-            setImageResource(R.mipmap.ic_launcher)
-            clipToOutline = true
-            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-            background = k.round(Color.TRANSPARENT, 10)
-            layoutParams = LinearLayout.LayoutParams(k.dp(36), k.dp(36))
-        }
-        val version = k.text(Updater.current(this).let { if (it == "dev") it else "v$it" }, k.base - 2.5f, k.muted, k.bold).apply { textDirection = View.TEXT_DIRECTION_LTR }
-        val brand = k.column(k.text("VI Translator", k.base + 1.5f, k.text, k.heavy), version)
-        savedLabel = k.text("", k.base - 2.5f, k.muted)
-        val globe = k.iconButton(R.drawable.ic_globe, T("App language")) { pickLanguage() }
-        val theme = k.iconButton(if (k.dark) R.drawable.ic_sun else R.drawable.ic_moon, T("Switch between light and dark")) {
-            cfg.put("theme", if (k.dark) "light" else "dark", now = true)
-            Prefs(this).dark = !k.dark
-            recreate()
-        }
-        val top = k.row(logo, brand, k.grow(View(this)), savedLabel, globe, theme, gap = 10)
+    /** The bottom bar's screens, in the order they show (the start of the bar first). */
+    private val barItems = listOf(
+        Triple("home", "Home", R.drawable.ic_home),
+        Triple("translator", "Translator", R.drawable.ic_translator),
+        Triple("source", "Source", R.drawable.ic_source),
+        Triple("show", "Show on", R.drawable.ic_show),
+        Triple("more", "More", R.drawable.ic_more),
+    )
 
-        modeSetup = modeButton(T("Setup"), R.drawable.ic_setup) { setMode("setup") }
-        modePlay = modeButton(T("Play"), R.drawable.ic_play) { setMode("play") }
-        val modes = k.row(modeSetup, modePlay, gap = 4).apply {
-            background = k.round(k.panel2, 999)
-            setPadding(k.dp(4), k.dp(4), k.dp(4), k.dp(4))
-        }
-        statusDot = View(this).apply {
-            background = k.round(k.muted, 999)
-            layoutParams = LinearLayout.LayoutParams(k.dp(7), k.dp(7))
-        }
-        status = k.text(T("Starting…"), k.base - 1f, k.muted, k.bold).apply {
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        val pill = k.row(statusDot, k.grow(status), gap = 7).apply {
+    /** The floating bottom bar: a pill over the screen's bottom, the screen shown lit. */
+    private fun bottomBar(): LinearLayout {
+        val b = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             background = k.round(k.panel2, 999, k.line)
-            setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12))
+            elevation = k.dp(10).toFloat()
+            setPadding(k.dp(6), k.dp(6), k.dp(6), k.dp(6))
         }
-        val second = k.row(modes, k.grow(pill), gap = 10)
-
-        // the quick switches (the desktop header's chips)
-        val chips = k.row(
-            chip(T("Overlays"), cfg.bool("overlays_enabled", true)) { cfg.put("overlays_enabled", it) },
-            chip(T("Live translations"), cfg.bool("live_translations", true)) {
-                cfg.put("live_translations", it)
-                panel?.refresh()
-            },
-            chip(T("Preview"), Prefs(this).preview) {
-                Prefs(this).preview = it
-                panel?.refresh()
-                wirePreview()
-            },
-            gap = 8,
-        )
-        val box = k.column(top, k.gap(10), second, k.gap(10), k.hscroll(chips)).apply {
-            setPadding(k.dp(16), k.dp(12), k.dp(16), k.dp(12))
-            setBackgroundColor(k.panel)
+        for ((id, label, _) in barItems) {
+            val t = k.text(T(label), k.base - 2.5f, k.muted, k.bold).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                compoundDrawablePadding = k.dp(3)
+                setPadding(k.dp(2), k.dp(8), k.dp(2), k.dp(7))
+                minHeight = k.dp(56)
+                tag = id
+                contentDescription = T(label)
+                isClickable = true
+                setOnClickListener { go(id) }
+            }
+            b.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        // a thin sunset line under the header, like the logo's horizon
-        val horizon = View(this).apply {
-            background = k.sunset(0)
-            alpha = 0.85f
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, k.dp(2))
+        return b
+    }
+
+    /** The bar's item for [screen] lit (More for More's own screens). */
+    private fun paintBar() {
+        val lit = if (screen in barItems.map { it.first }) screen else "more"
+        for (i in 0 until bar.childCount) {
+            val t = bar.getChildAt(i) as TextView
+            val on = t.tag == lit
+            val icon = barItems[i].third
+            t.setTextColor(if (on) k.accentUi else k.muted)
+            t.setCompoundDrawablesRelativeWithIntrinsicBounds(null, k.tinted(icon, if (on) k.accentUi else k.muted, 22), null, null)
+            t.background = if (on) k.round(k.accentSoft, 999, (k.accentUi and 0x00ffffff) or 0x55000000) else null
+            t.isSelected = on
         }
-        return k.column(box, horizon)
     }
 
-    private fun modeButton(label: String, icon: Int, click: () -> Unit) = k.text(label, k.base, k.muted, k.bold).apply {
-        gravity = Gravity.CENTER
-        minHeight = k.dp(40)
-        setPadding(k.dp(16), k.dp(8), k.dp(18), k.dp(8))
-        compoundDrawablePadding = k.dp(6)
-        tag = icon
-        setOnClickListener { click() }
-    }
-
-    private fun chip(label: String, on: Boolean, changed: (Boolean) -> Unit) = k.switch(label, on, small = true, changed = changed).apply {
-        background = k.round(k.panel2, 999, k.line)
-        setPadding(k.dp(14), k.dp(2), k.dp(9), k.dp(2))
-    }
-
-    private fun setMode(m: String) {
-        if (m == mode) return
-        mode = m
-        Prefs(this).lastMode = m
-        showMode()
-    }
-
-    private fun paintMode(v: TextView, on: Boolean) {
-        v.background = if (on) k.sunset(999) else null
-        v.setTextColor(if (on) Color.WHITE else k.muted)
-        v.setCompoundDrawablesRelativeWithIntrinsicBounds(k.tinted(v.tag as Int, if (on) Color.WHITE else k.muted, 15), null, null, null)
-    }
-
-    private fun showMode() {
-        paintMode(modeSetup, mode == "setup")
-        paintMode(modePlay, mode == "play")
+    private fun showScreen() {
+        Prefs(this).lastScreen = screen
+        paintBar()
         body.removeAllViews()
         panel?.close()
         App.reader?.preview = null
-        if (mode == "play") {
-            open(PlayPanel(this))
-        } else {
-            val content = FrameLayout(this)
-            body.addView(k.column(tabs()).apply {
-                addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
-                layoutParams = FrameLayout.LayoutParams(-1, -1)
-            })
-            openTab(tab, content)
-        }
-    }
-
-    /** The desktop's rail: Source, Show on, Snapshot, Translator, then the profile and its parts. */
-    private val tabList = listOf(
-        Triple("source", "Source", R.drawable.ic_source),
-        Triple("show", "Show on", R.drawable.ic_show),
-        Triple("snapshot", "Snapshot", R.drawable.ic_snapshot),
-        Triple("translator", "Translator", R.drawable.ic_translator),
-        Triple("profile", "Game profile", R.drawable.ic_profile),
-        Triple("areas", "Read areas", R.drawable.ic_areas),
-        Triple("pages", "Game pages", R.drawable.ic_pages),
-    )
-
-    private fun tabs(): View {
-        val strip = k.row(gap = 4).apply { setPadding(k.dp(10), k.dp(8), k.dp(10), k.dp(8)) }
-        for ((id, label, icon) in tabList) {
-            val on = id == tab
-            // (no lock on the tabs, as on the desktop: a built-in profile's note says so inside)
-            val t = k.text(T(label), k.base - 2f, if (on) k.accentUi else k.muted, k.bold).apply {
-                gravity = Gravity.CENTER
-                setCompoundDrawablesRelativeWithIntrinsicBounds(null, k.tinted(icon, if (on) k.accentUi else k.muted, 22), null, null)
-                compoundDrawablePadding = k.dp(4)
-                setPadding(k.dp(12), k.dp(9), k.dp(12), k.dp(9))
-                minWidth = k.dp(72)
-                background = if (on) k.round(k.accentSoft, 10) else null
-                setOnClickListener {
-                    if (tab != id) {
-                        tab = id
-                        showMode()
-                    }
-                }
-            }
-            strip.addView(t)
-        }
-        val sv = k.hscroll(strip).apply { setBackgroundColor(k.panel) }
-        // (the chosen tab in view)
-        sv.post {
-            val i = tabList.indexOfFirst { it.first == tab }
-            strip.getChildAt(i)?.let { c -> sv.smoothScrollTo(c.left - k.dp(40), 0) }
-        }
-        return k.column(sv, View(this).apply {
-            setBackgroundColor(k.line)
-            layoutParams = LinearLayout.LayoutParams(-1, k.dp(1))
-        })
-    }
-
-    private fun openTab(id: String, into: FrameLayout) {
-        val p = when (id) {
-            "show" -> ShowPanel(this)
-            "snapshot" -> SnapshotPanel(this)
+        val p = when (screen) {
+            "home" -> PlayPanel(this)
             "translator" -> TranslatorPanel(this)
+            "show" -> ShowPanel(this)
+            "more" -> MorePanel(this)
+            "snapshot" -> SnapshotPanel(this)
             "profile" -> ProfilePanel(this)
             "areas" -> AreasPanel(this)
             "pages" -> PagesPanel(this)
             else -> SourcePanel(this)
         }
-        panel = p
-        p.view.setPadding(k.dp(16), k.dp(4), k.dp(16), k.dp(40))
-        into.addView(k.scroll(p.view))
-        p.refresh()
+        open(p, sub = screen in MORE_SCREENS)
     }
 
-    private fun open(p: Panel) {
+    private fun open(p: Panel, sub: Boolean) {
         panel = p
-        body.addView(k.scroll(p.view.apply { setPadding(k.dp(16), k.dp(14), k.dp(16), k.dp(40)) }), FrameLayout.LayoutParams(-1, -1))
+        val page = k.column()
+        // (More's screens: their name, and the way back to More)
+        if (sub) page.addView(backRow())
+        page.addView(p.view, LinearLayout.LayoutParams(-1, -2))
+        // (the end of the content clear of the floating bar)
+        page.setPadding(k.dp(16), k.dp(if (sub) 4 else 8), k.dp(16), k.dp(110))
+        body.addView(k.scroll(page), FrameLayout.LayoutParams(-1, -1))
         p.refresh()
         wirePreview()
     }
 
+    private fun backRow(): View {
+        val title = MORE_TITLES[screen] ?: ""
+        val back = k.iconButton(R.drawable.ic_chevron, T("More")) { go("more") }.apply {
+            // (the chevron points back: to the start of the screen)
+            if (!T.rtl) scaleX = -1f
+        }
+        return k.row(back, k.grow(k.text(T(title), k.base + 9f, k.text, k.heavy)), gap = 12).apply {
+            setPadding(0, k.dp(12), 0, k.dp(4))
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        // (More's screens go back to More, the other screens to Home, Home leaves the app)
+        when {
+            !loaded -> @Suppress("DEPRECATION") super.onBackPressed()
+            screen in MORE_SCREENS -> go("more")
+            screen != "home" -> go("home")
+            else -> @Suppress("DEPRECATION") super.onBackPressed()
+        }
+    }
+
     // ---- Host
     override fun go(tab: String) {
-        this.tab = tab
-        mode = "setup"
-        Prefs(this).lastMode = mode
-        showMode()
+        if (!loaded) return
+        screen = tab.takeIf { it in SCREENS } ?: "home"
+        showScreen()
     }
 
     override fun rerender() {
-        if (mode == "setup") showMode() else panel?.refresh()
+        if (screen != "home") showScreen() else panel?.refresh()
+    }
+
+    override fun setDark(dark: Boolean) {
+        if (dark == k.dark) return
+        cfg.put("theme", if (dark) "dark" else "light", now = true)
+        Prefs(this).dark = dark
+        recreate()
+    }
+
+    override fun previewChanged() {
+        panel?.refresh()
+        wirePreview()
     }
 
     override fun io(block: () -> Unit) {
@@ -418,24 +367,23 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
         }
     }
 
+    /** What is happening now, in a few words, and its colour (Home's status). */
+    override fun status(): Pair<String, Int> = when (Live.state) {
+        Live.State.IDLE -> (coreStatus ?: T("Ready")) to k.muted
+        Live.State.STARTING -> T("Starting…") to k.warn
+        // (the card: what's being tried shows on Home's picture)
+        Live.State.CONNECTING -> (if (Prefs(this).console == "card") T("Opening the capture card…") else T("Connecting to the PS5…")) to k.warn
+        Live.State.READING -> when {
+            Live.cantDisplay -> T("The PS5 is showing something Remote Play can't stream") to k.ok
+            Live.xboxHome -> T("Paused while the Xbox shows Home (so the game keeps HDR and Atmos)") to k.warn
+            else -> (coreStatus ?: T("Translating")) to k.ok
+        }
+        Live.State.ENDED -> (T("Stopped") + (Live.detail?.let { " ($it)" } ?: "")) to k.muted
+        Live.State.FAILED -> T("Stopped: {reason}", "reason" to (Live.detail ?: "")) to k.err
+    }
+
     override fun changed() {
         if (!loaded) return
-        val (txt, color) = when (Live.state) {
-            Live.State.IDLE -> (coreStatus ?: T("Ready")) to k.muted
-            Live.State.STARTING -> T("Starting…") to k.warn
-            // (the card: what's being tried shows on the Play page's picture)
-            Live.State.CONNECTING -> (if (Prefs(this).console == "card") T("Opening the capture card…") else T("Connecting to the PS5…")) to k.warn
-            Live.State.READING -> when {
-                Live.cantDisplay -> T("The PS5 is showing something Remote Play can't stream") to k.ok
-                Live.xboxHome -> T("Paused while the Xbox shows Home (so the game keeps HDR and Atmos)") to k.warn
-                else -> (coreStatus ?: T("Translating")) to k.ok
-            }
-            Live.State.ENDED -> (T("Stopped") + (Live.detail?.let { " ($it)" } ?: "")) to k.muted
-            Live.State.FAILED -> T("Stopped: {reason}", "reason" to (Live.detail ?: "")) to k.err
-        }
-        status.text = txt
-        status.setTextColor(if (Live.state == Live.State.FAILED) k.err else k.text)
-        statusDot.background = k.round(color, 999)
         if (Live.state == Live.State.READING) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         panel?.refresh()
@@ -515,7 +463,7 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
             panel?.refresh()
         }
         if (i?.hasExtra("ps5_steps") == true) Ps5Link.showSteps = i.getBooleanExtra("ps5_steps", false)
-        i?.getStringExtra("mode")?.let { setMode(it) }
+        i?.getStringExtra("mode")?.let { if (it == "play") go("home") }
         i?.getStringExtra("tab")?.let { go(it) }
     }
 
@@ -531,6 +479,11 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
     }
 
     companion object {
+        /** More's screens, with their names */
+        val MORE_TITLES = mapOf("profile" to "Game profile", "areas" to "Read areas", "pages" to "Game pages", "snapshot" to "Snapshot")
+        val MORE_SCREENS = MORE_TITLES.keys
+        val SCREENS = setOf("home", "translator", "source", "show", "more") + MORE_SCREENS
+
         /** the camera permission, asked for when translating from a capture card starts */
         const val ASK_CAMERA = 3
         const val ASK_MIC = 4
@@ -543,11 +496,20 @@ interface Host {
     val cfg: Cfg
     val act: Activity
 
-    /** to a Setup tab */
+    /** to a screen: home, translator, source, show, more, or More's profile, areas, pages, snapshot */
     fun go(tab: String)
 
-    /** draw the panel (or the whole Setup) again */
+    /** draw the screen again */
     fun rerender()
+
+    /** what is happening now, in a few words, and its colour */
+    fun status(): Pair<String, Int>
+
+    /** the light or dark look (the app starts again in it) */
+    fun setDark(dark: Boolean)
+
+    /** the Preview switch changed: the picture on Home follows it */
+    fun previewChanged()
 
     fun io(block: () -> Unit)
     fun ui(block: () -> Unit)
