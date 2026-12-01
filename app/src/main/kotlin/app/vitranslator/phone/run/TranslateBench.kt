@@ -76,5 +76,26 @@ object TranslateBench {
         }.start()
     }
 
+    /**
+     * What the game's pages script reads on every frame in <files>/<dir> (PNG or JPEG), with ML Kit, then
+     * with PaddleOCR for the pages' text, written to <files>/<dir>-mlkit.txt and <dir>-paddle.txt (as the
+     * desktop's --read-pages, to set them side by side; each frame read by a script just loaded); `--es read_pages frames`.
+     */
+    fun readPages(ctx: Context, dir: String) {
+        Thread {
+            try {
+                val core = app.vitranslator.phone.App.core as? app.vitranslator.phone.core.RustCore ?: return@Thread
+                val frames = File(ctx.filesDir, dir)
+                for ((name, paddle) in listOf("mlkit" to false, "paddle" to true)) {
+                    val out = core.readPagesFolder(frames.path, paddle, fresh = true)
+                    File(ctx.filesDir, "$dir-$name.txt").writeText(out)
+                    Log.i(TAG, "read_pages $name: ${out.lineSequence().filter { it.isNotBlank() }.toList().takeLast(2).joinToString(" / ")}")
+                }
+            } catch (e: Throwable) {
+                Log.e(TAG, "read_pages failed", e)
+            }
+        }.start()
+    }
+
     private const val TAG = "VIT-BENCH"
 }

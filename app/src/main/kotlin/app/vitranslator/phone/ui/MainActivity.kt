@@ -496,6 +496,7 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
         }
         i?.getStringExtra("bench_translate")?.let { app.vitranslator.phone.run.TranslateBench.run(this, it) }
         i?.getStringExtra("demo_text")?.let { app.vitranslator.phone.run.TranslateBench.demo(it) }
+        i?.getStringExtra("read_pages")?.let { app.vitranslator.phone.run.TranslateBench.readPages(this, it) }
         if (i?.hasExtra("ps5_steps") == true) Ps5Link.showSteps = i.getBooleanExtra("ps5_steps", false)
         i?.getStringExtra("mode")?.let { if (it == "play") go("home") }
         i?.getStringExtra("tab")?.let { go(it) }

@@ -191,4 +191,7 @@ class RustCore(context: Context, recognizer: Recognizer) : Core {
         /** the TV page's port, as the desktop app's */
         const val PORT = 8791
     }
+
+    /** Debug builds: the game's pages script on every frame in [dir], with ML Kit or PaddleOCR for the pages' text (the core's read_pages_folder). */
+    fun readPagesFolder(dir: String, paddle: Boolean, fresh: Boolean): String = engine.readPagesFolder(dir, paddle, fresh)
 }

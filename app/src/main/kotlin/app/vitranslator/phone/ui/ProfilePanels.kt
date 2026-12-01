@@ -411,6 +411,11 @@ class PagesPanel(h: Host) : Panel(h) {
         val game = cfg.profileGame()
         val box = k.column()
         add(box)
+        // (how the pages are read: PaddleOCR or ML Kit — the core leaves it out where it has no PaddleOCR)
+        if (Schema.items("pages_reader").isNotEmpty()) {
+            add(k.section(T("Reading the pages")))
+            configItems("pages_reader")
+        }
         h.io {
             val script = try {
                 App.core.pageOptions(game)?.let { JSONObject(it) }
