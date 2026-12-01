@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the app's native libraries into native/out/jniLibs/<abi>/, where Gradle picks them up:
 #   libchiaki-jni.so       PS Remote Play (chiaki-ng, from third-party/chiaki-ng)
+#   libvit-jpeg.so         a capture card's MJPEG decoded by Android into the GPU's surface (UvcGpu)
 #   libvit-uvc.so          the app's own USB video driver for capture cards Android doesn't offer as
 #                          a camera (libuvc and libusb, from third-party/)
 #   libvi_translator_ffi.so   the shared Rust core (vi-translator-ffi, from
@@ -32,10 +33,11 @@ for ABI in $ABIS; do
     -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="android-$API" \
     -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
     -DCMAKE_BUILD_TYPE=Release
-  cmake --build "build/$ABI" --target chiaki-jni vit-uvc
+  cmake --build "build/$ABI" --target chiaki-jni vit-uvc vit-jpeg
   mkdir -p "out/jniLibs/$ABI"
   "$STRIP" -o "out/jniLibs/$ABI/libchiaki-jni.so" "build/$ABI/libchiaki-jni.so"
   "$STRIP" -o "out/jniLibs/$ABI/libvit-uvc.so" "build/$ABI/libvit-uvc.so"
+  "$STRIP" -o "out/jniLibs/$ABI/libvit-jpeg.so" "build/$ABI/libvit-jpeg.so"
 done
 
 if [ -n "${VIT_CORE_DIR:-}" ]; then

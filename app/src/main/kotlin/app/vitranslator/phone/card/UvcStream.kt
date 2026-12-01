@@ -75,6 +75,24 @@ class UvcStream(
             lastFrameAt = SystemClock.elapsedRealtime()
             if (first) handler.post { streaming() }
             val kind = UvcFormats.Kind.entries.firstOrNull { it.code == format } ?: return
+            // (MJPEG through the GPU, as the PS5's video: see UvcGpu; tried once per mode, else the bitmaps' way)
+            if (kind == UvcFormats.Kind.MJPEG) {
+                if (gpu == null && !gpuTried) {
+                    gpuTried = true
+                    val g = UvcGpu(width, height, reader) {}
+                    if (g.start()) {
+                        gpu = g
+                        reader.livePreview = false
+                        handler.post { if (size != null && !size!!.contains("·")) size = "$size · ${g.how}" }
+                    } else {
+                        Log.i(TAG, "MJPEG: no decoder into the GPU here, the bitmaps' way")
+                    }
+                }
+                gpu?.let {
+                    it.frame(data)
+                    return
+                }
+            }
             try {
                 val f = UvcFrame(data, kind, width, height)
                 // (the preview at the card's own pace, not only the frames read, a few a second)
@@ -179,6 +197,13 @@ class UvcStream(
 
     private var reported: UvcFormats.Mode? = null
 
+    /** the MJPEG pictures through the GPU (UvcGpu), once tried for the mode in use */
+    @Volatile
+    private var gpu: UvcGpu? = null
+
+    @Volatile
+    private var gpuTried = false
+
     /** a mode started without an error (and none sent a frame: the card has no picture, not a mode it can't send) */
     private var startedAny = false
 
@@ -191,6 +216,10 @@ class UvcStream(
             UvcNative.close(handle)
             handle = 0L
         }
+        gpu?.stop()
+        gpu = null
+        gpuTried = false
+        reader.livePreview = true
         try {
             conn?.close()
         } catch (_: Exception) {

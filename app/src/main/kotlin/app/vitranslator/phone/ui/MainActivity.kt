@@ -101,9 +101,19 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
         }
     }
 
+    /** what to do once the camera's permission is given (asked with [ASK_CAMERA_USB]) */
+    var afterCamera: (() -> Unit)? = null
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == ASK_MIC) return
+        if (requestCode == ASK_CAMERA_USB) {
+            val then = afterCamera
+            afterCamera = null
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) then?.invoke()
+            else android.widget.Toast.makeText(this, T("The capture card needs the camera permission: Android lists capture cards as cameras."), android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         if (requestCode != ASK_CAMERA) return
         val camera = permissions.indexOf(Manifest.permission.CAMERA)
         if (camera < 0 || grantResults.getOrNull(camera) == PackageManager.PERMISSION_GRANTED) {
@@ -522,6 +532,9 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
         /** the camera permission, asked for when translating from a capture card starts */
         const val ASK_CAMERA = 3
         const val ASK_MIC = 4
+
+        /** the camera's permission asked before a USB capture card's (Source › Allow USB access) */
+        const val ASK_CAMERA_USB = 5
     }
 }
 

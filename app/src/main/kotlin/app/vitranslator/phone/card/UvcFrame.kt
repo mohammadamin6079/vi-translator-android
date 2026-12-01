@@ -50,14 +50,15 @@ class UvcSnapshot(private val bytes: ByteArray, private val kind: UvcFormats.Kin
                 inBitmap = into
             },
         )
-        val reuse = PreviewBitmaps.take(w, h)
+        // (a slot of its own: two pictures are made at once, never in the same bitmap)
+        val (slot, reuse) = PreviewBitmaps.take(w, h)
         val b = try {
             decode(reuse)
         } catch (_: IllegalArgumentException) {
             // (the JPEG at another size than the card said: a new picture)
             decode(null)
         } ?: return null
-        PreviewBitmaps.put(b)
+        PreviewBitmaps.put(slot, b)
         return b
     }
 
@@ -85,17 +86,22 @@ class UvcSnapshot(private val bytes: ByteArray, private val kind: UvcFormats.Kin
  * frames while one is being made).
  */
 private object PreviewBitmaps {
-    private const val COUNT = 3
+    // (two being made, one on screen, one handed to it: a bitmap is made again only after three newer ones)
+    private const val COUNT = Reader.LIVE_THREADS + 2
     private val made = arrayOfNulls<Bitmap>(COUNT)
     private var next = 0
 
+    /** the next slot, taken (no other picture is made in it now), and its bitmap to make the picture in again, when it fits */
     @Synchronized
-    fun take(w: Int, h: Int): Bitmap? = made[next]?.takeIf { it.width == w && it.height == h && it.isMutable && !it.isRecycled }
+    fun take(w: Int, h: Int): Pair<Int, Bitmap?> {
+        val slot = next
+        next = (next + 1) % COUNT
+        return slot to made[slot]?.takeIf { it.width == w && it.height == h && it.isMutable && !it.isRecycled }
+    }
 
     @Synchronized
-    fun put(b: Bitmap) {
-        made[next] = b
-        next = (next + 1) % COUNT
+    fun put(slot: Int, b: Bitmap) {
+        made[slot] = b
     }
 }
 
