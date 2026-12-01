@@ -35,10 +35,10 @@ class Prefs(ctx: Context) {
         get() = p.getBoolean("preview", true)
         set(v) = p.edit().putBoolean("preview", v).apply()
 
-    /** "play" or "setup", as last left */
-    var lastMode: String
-        get() = p.getString("mode", "setup") ?: "setup"
-        set(v) = p.edit().putString("mode", v).apply()
+    /** the screen last left: one of the bottom bar's (home, translator, source, show, more) or More's (profile, areas, pages, snapshot) */
+    var lastScreen: String
+        get() = p.getString("screen", "home") ?: "home"
+        set(v) = p.edit().putString("screen", v).apply()
 
     /**
      * the PS5's and the Xbox's stream resolutions as this app kept them before the core's settings had
