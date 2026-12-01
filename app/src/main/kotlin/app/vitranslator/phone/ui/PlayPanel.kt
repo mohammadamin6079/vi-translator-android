@@ -596,7 +596,12 @@ class PlayPanel(h: Host) : Panel(h) {
     private fun pinOver(page: View, picture: View) {
         picture.addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ ->
             val lp = page.layoutParams as FrameLayout.LayoutParams
-            if (lp.width != r - l || lp.height != b - t || lp.leftMargin != v.left || lp.topMargin != v.top) {
+            // (from the left edge, whatever the app's language: in Arabic the layout runs right to left, START is
+            // the right edge, and the left margin was dropped — the page sat one black bar's width to the right of
+            // a picture narrower than the screen, its translations off their lines)
+            val left = Gravity.TOP or Gravity.LEFT
+            if (lp.width != r - l || lp.height != b - t || lp.leftMargin != v.left || lp.topMargin != v.top || lp.gravity != left) {
+                lp.gravity = left
                 lp.width = r - l
                 lp.height = b - t
                 lp.leftMargin = v.left

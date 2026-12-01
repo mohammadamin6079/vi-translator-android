@@ -7,6 +7,8 @@ import app.vitranslator.phone.core.Core
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Reads the game: of the frames offered (as fast as they come), takes one whenever the core is
@@ -80,8 +82,10 @@ class Reader(private val core: Core) {
      * decode and ML Kit) for the processor, and the translation comes first (1.3.7 and 1.3.8: with
      * the picture full screen at 1080p, the reading fell behind and the translations stopped).
      */
+    // (two at once: a 1080p JPEG takes ~40-50 ms to decode on a mid-range phone, so one thread at a time
+    // showed 20-25 pictures a second full screen, a capture card's 60 notwithstanding; two keep up with 30)
     private val liveWorker by lazy {
-        Executors.newSingleThreadExecutor { r ->
+        Executors.newFixedThreadPool(LIVE_THREADS) { r ->
             Thread({
                 try {
                     android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT + LIVE_NICE)
@@ -91,7 +95,12 @@ class Reader(private val core: Core) {
             }, "reader-live").apply { isDaemon = true }
         }
     }
-    private val liveBusy = AtomicBoolean(false)
+    /** preview pictures being made now (up to [LIVE_THREADS]) */
+    private val liveInFlight = AtomicInteger(0)
+
+    /** each preview picture's number, in the order its frame came; the newest one put on screen (an older one finished later is dropped) */
+    private val liveSeq = AtomicLong(0)
+    private val liveShownSeq = AtomicLong(0)
 
     @Volatile
     private var liveAt = 0L
@@ -179,25 +188,34 @@ class Reader(private val core: Core) {
         // of pictures to draw, and the few bitmaps the pictures are made in are never drawn while reused)
         val handed = liveHandedAt
         if (handed != 0L && now - handed < LIVE_WAIT_MS) return
-        if (!liveBusy.compareAndSet(false, true)) return
+        if (liveInFlight.incrementAndGet() > LIVE_THREADS) {
+            liveInFlight.decrementAndGet()
+            return
+        }
         liveAt = now
+        val seq = liveSeq.incrementAndGet()
         val make = try {
             copy()
         } catch (e: RuntimeException) {
-            liveBusy.set(false)
+            liveInFlight.decrementAndGet()
             return
         }
         liveWorker.execute {
             try {
-                make()?.let {
-                    shown++
-                    liveHandedAt = SystemClock.elapsedRealtime()
-                    show(it)
+                make()?.let { pic ->
+                    // (in order: a picture finished after a newer one was shown isn't put up)
+                    var last = liveShownSeq.get()
+                    while (seq > last && !liveShownSeq.compareAndSet(last, seq)) last = liveShownSeq.get()
+                    if (seq > last) {
+                        shown++
+                        liveHandedAt = SystemClock.elapsedRealtime()
+                        show(pic)
+                    }
                 }
             } catch (e: RuntimeException) {
                 Log.w(TAG, "preview failed", e)
             } finally {
-                liveBusy.set(false)
+                liveInFlight.decrementAndGet()
             }
         }
     }
@@ -270,6 +288,9 @@ class Reader(private val core: Core) {
 
         /** the live preview's pace: up to 30 frames a second */
         private const val LIVE_MS = 33L
+
+        /** preview pictures made at once (see liveWorker) */
+        const val LIVE_THREADS = 2
 
         /** how long a preview picture handed to the screen is waited for before the next one is made anyway */
         private const val LIVE_WAIT_MS = 500L

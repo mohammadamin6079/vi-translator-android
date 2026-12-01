@@ -20,7 +20,7 @@ val nativeLibs = rootProject.file("native/out/jniLibs")
 
 // -PrequireNative: fail if the native libraries are missing (CI and release builds)
 if (findProperty("requireNative") != null) {
-    for (abi in listOf("arm64-v8a", "armeabi-v7a")) for (lib in listOf("libchiaki-jni.so", "libvit-uvc.so", "libvi_translator_ffi.so")) {
+    for (abi in listOf("arm64-v8a", "armeabi-v7a")) for (lib in listOf("libchiaki-jni.so", "libvit-uvc.so", "libvit-jpeg.so", "libvi_translator_ffi.so")) {
         val so = nativeLibs.resolve("$abi/$lib")
         if (!so.exists()) throw GradleException("$so is missing: run native/build.sh first (VIT_CORE_DIR for the core)")
     }

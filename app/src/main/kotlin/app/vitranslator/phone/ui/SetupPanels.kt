@@ -152,9 +152,18 @@ class SourcePanel(h: Host) : Panel(h) {
         val dev = st.device
         if (st.kind == app.vitranslator.phone.card.UsbCards.Kind.USB_NEEDS_PERMISSION && dev != null) {
             add(k.button(T("Allow USB access"), primary = true) {
-                app.vitranslator.phone.card.UsbCards.requestPermission(h.act, dev) { granted ->
-                    if (!granted) android.widget.Toast.makeText(h.act, T("USB access wasn't allowed. Plug the card in again to be asked again."), android.widget.Toast.LENGTH_LONG).show()
-                    refresh()
+                val ask = {
+                    app.vitranslator.phone.card.UsbCards.requestPermission(h.act, dev) { granted ->
+                        if (!granted) android.widget.Toast.makeText(h.act, T("USB access wasn't allowed. Plug the card in again to be asked again."), android.widget.Toast.LENGTH_LONG).show()
+                        refresh()
+                    }
+                }
+                // (Android 14 and later turn a USB video device down without a word to an app without the camera
+                // permission — "Camera permission required for USB video class devices": that one first)
+                if (h.act.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) ask()
+                else {
+                    (h.act as? MainActivity)?.afterCamera = ask
+                    h.act.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), MainActivity.ASK_CAMERA_USB)
                 }
             }.apply { layoutParams = lp(8) })
         }
