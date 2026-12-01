@@ -90,6 +90,12 @@ class PlayPanel(h: Host) : Panel(h) {
     /** the live translations full screen, while open */
     private var liveFull: LiveFull? = null
 
+    /** the full screen picture's controls (close, snapshot, the state), while open */
+    private var fullControls: View? = null
+    private var fullStatus: TextView? = null
+    private var fullDot: View? = null
+    private var fullStats: TextView? = null
+
     init {
         // ---- who we are, and the game profile in use (to its screen)
         val logo = android.widget.ImageView(h.act).apply {
@@ -247,6 +253,7 @@ class PlayPanel(h: Host) : Panel(h) {
         // (without the core's TV page, the preview draws the translations itself: this phone's overlay switch too)
         if (overlayUrl == null) preview.drawText = cfg.bool("device_overlays", true)
         val running = Live.state in listOf(Live.State.STARTING, Live.State.CONNECTING, Live.State.READING)
+        fullState()
         start.text = if (running) T("Stop") else T("Start translating")
         start.background = if (running) k.round(k.panel2, 999, k.muted, 1.5) else k.sunset(999)
         start.setTextColor(if (running) k.text else Color.WHITE)
@@ -329,7 +336,18 @@ class PlayPanel(h: Host) : Panel(h) {
         }
     }
 
+    /** The full screen's state pill (what is happening) and its read rate, while it is open. */
+    private fun fullState() {
+        val t = fullStatus ?: return
+        val (st, color) = h.status()
+        t.text = if (Live.state == Live.State.READING) T("Translating") else st
+        fullDot?.background = k.round(color, 999)
+        val r = App.reader
+        fullStats?.text = if (r != null && Live.state == Live.State.READING) T("{n} read · {ms} ms", "n" to r.read, "ms" to r.lastMs) else ""
+    }
+
     override fun tick() {
+        fullState()
         // (the TVs' online dots: asked again every few seconds)
         if (++ticks % 3 == 0) listTvs()
         val r = App.reader
@@ -605,17 +623,70 @@ class PlayPanel(h: Host) : Panel(h) {
             }
             w
         }
+        // (the controls over the picture: close and snapshot at one end, the state at the other; a tap on the
+        // picture hides or shows them, and they hide by themselves after a few seconds)
+        val dot = View(h.act).apply { layoutParams = LinearLayout.LayoutParams(k.dp(8), k.dp(8)) }
+        val stText = k.text("", k.base - 1f, Color.WHITE, k.bold).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = k.dp(260) }
+        val fps = k.text("", k.base - 1f, Color.WHITE, k.bold).apply {
+            setShadowLayer(4f, 0f, 1f, Color.BLACK)
+            textDirection = View.TEXT_DIRECTION_LTR
+        }
+        fun round(icon: Int, desc: String, click: () -> Unit) = k.iconButton(icon, desc, click).apply {
+            setImageDrawable(k.tinted(icon, Color.WHITE, 22))
+            background = k.round(0x66000000, 999, 0x33ffffff)
+            layoutParams = LinearLayout.LayoutParams(k.dp(52), k.dp(52))
+        }
+        val buttons = k.row(
+            round(R.drawable.ic_camera, T("Translate the whole picture")) { snapshot() },
+            // (close at the screen's edge)
+            round(R.drawable.ic_close, T("Close")) { d.dismiss() },
+            gap = 10,
+        )
+        val state = k.row(fps, k.row(dot, stText, gap = 8).apply {
+            background = k.round(0x88000000.toInt(), 999, 0x33ffffff)
+            setPadding(k.dp(14), k.dp(10), k.dp(16), k.dp(10))
+        }, gap = 14)
+        val controls = FrameLayout(h.act).apply {
+            layoutDirection = if (T.rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            addView(state, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
+            addView(buttons, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+            setPadding(k.dp(20), k.dp(16), k.dp(20), k.dp(16))
+        }
+        val hide = Runnable { controls.animate().alpha(0f).setDuration(250).withEndAction { controls.visibility = View.GONE } }
+        fun showControls() {
+            controls.animate().cancel()
+            controls.visibility = View.VISIBLE
+            controls.alpha = 1f
+            controls.removeCallbacks(hide)
+            controls.postDelayed(hide, 4000)
+        }
         // (the page exactly over the picture: given the picture's size and place each time it's laid out;
-        // a tap anywhere closes)
+        // a touch on the controls goes to them, any other one to the picture: it hides or shows them)
         val root = object : FrameLayout(h.act) {
-            override fun onInterceptTouchEvent(ev: android.view.MotionEvent?): Boolean = true
+            override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+                if (controls.visibility == View.VISIBLE) {
+                    val hit = android.graphics.Rect()
+                    for (v in listOf(buttons, state)) {
+                        v.getGlobalVisibleRect(hit)
+                        if (hit.contains(ev.rawX.toInt(), ev.rawY.toInt())) return false
+                    }
+                }
+                return true
+            }
         }.apply {
             setBackgroundColor(Color.BLACK)
             addView(bigVideo, FrameLayout.LayoutParams(0, 0, Gravity.TOP or Gravity.START))
             addView(big, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             page?.let { addView(it, FrameLayout.LayoutParams(0, 0, Gravity.TOP or Gravity.START)) }
-            setOnClickListener { d.dismiss() }
+            addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+            setOnClickListener { if (controls.visibility == View.VISIBLE) hide.run() else showControls() }
         }
+        fullControls = controls
+        fullStatus = stText
+        fullDot = dot
+        fullStats = fps
+        fullState()
+        showControls()
         pinOver(bigVideo, big)
         page?.let { pinOver(it, big) }
         d.setContentView(root)
@@ -630,6 +701,10 @@ class PlayPanel(h: Host) : Panel(h) {
         fullByTurning = byTurning
         d.setOnDismissListener {
             full = null
+            fullControls = null
+            fullStatus = null
+            fullDot = null
+            fullStats = null
             fullDialog = null
             fullByTurning = false
             Reader.previewWidth = Reader.PREVIEW_WIDTH
