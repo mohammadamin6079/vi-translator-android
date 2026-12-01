@@ -399,7 +399,7 @@ class PlayPanel(h: Host) : Panel(h) {
         val engine = Schema.engineName(cfg.str("engine", "local"))
         glance.addView(glanceLine(R.drawable.ic_translator, T("Language"), (lang?.name ?: cfg.str("target_lang")) + " · " + engine) { h.go("translator") })
         val areas = cfg.areas()
-        val names = (0 until areas.length()).map { areas.getJSONObject(it) }.filter { it.optBoolean("enabled", true) }.joinToString(", ") { it.optString("name") }
+        val names = (0 until areas.length()).map { areas.getJSONObject(it) }.filter { it.optBoolean("enabled", true) && !it.optBoolean("unlisted") }.joinToString(", ") { it.optString("name") }
         glance.addView(glanceLine(R.drawable.ic_areas, T("Read areas"), names.ifEmpty { "—" }) { h.go("areas") })
     }
 
