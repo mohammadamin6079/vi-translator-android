@@ -651,6 +651,23 @@ class PlayPanel(h: Host) : Panel(h) {
             addView(state, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
             addView(buttons, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
             setPadding(k.dp(20), k.dp(16), k.dp(20), k.dp(16))
+            // (clear of the system bars and a camera cutout: a navigation bar at the side in landscape,
+            // a punch hole at the top, would cover the close button and the state otherwise)
+            setOnApplyWindowInsetsListener { v, insets ->
+                val (l, t, r) = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    // (the bars are hidden: their room while a swipe shows them, and the cutout's)
+                    val i = insets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.displayCutout()).let { c ->
+                        val b = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                        android.graphics.Insets.max(c, b)
+                    }
+                    Triple(i.left, i.top, i.right)
+                } else {
+                    @Suppress("DEPRECATION")
+                    Triple(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight)
+                }
+                v.setPadding(k.dp(20) + l, k.dp(16) + t, k.dp(20) + r, k.dp(16))
+                insets
+            }
         }
         val hide = Runnable { controls.animate().alpha(0f).setDuration(250).withEndAction { controls.visibility = View.GONE } }
         fun showControls() {
@@ -694,6 +711,24 @@ class PlayPanel(h: Host) : Panel(h) {
         if (!byTurning) h.act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         d.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         d.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        // (the system bars hidden, as a video player does: a swipe from the edge shows them for a moment;
+        // a navigation bar left showing covered the picture's bottom, or the close button at the side)
+        d.window?.let { w ->
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                w.attributes = w.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                w.setDecorFitsSystemWindows(false)
+                w.insetsController?.let { c ->
+                    c.hide(android.view.WindowInsets.Type.systemBars())
+                    c.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                w.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            }
+        }
         val dm = h.act.resources.displayMetrics
         Reader.previewWidth = maxOf(dm.widthPixels, dm.heightPixels).coerceIn(Reader.PREVIEW_WIDTH, 1920)
         full = big
