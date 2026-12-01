@@ -220,7 +220,7 @@ class TranslateService : Service(), PsStream.Listener, XboxStream.Listener {
         val console = XboxConsole.saved(this)
         val reader = App.reader
         if (!XboxAuth.signedIn(this) || console == null || reader == null) {
-            Live.set(Live.State.FAILED, T("Sign in to Microsoft and choose your Xbox in Setup first."))
+            Live.set(Live.State.FAILED, T("Sign in to Microsoft and choose your Xbox in Source first."))
             stopSelf()
             return
         }

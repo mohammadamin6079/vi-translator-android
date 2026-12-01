@@ -206,10 +206,10 @@ class XboxStream(
         is XboxException.SignedOut -> {
             // (Microsoft no longer takes the saved sign-in: it's forgotten)
             XboxAuth.signOut(ctx)
-            T("Signed out of Microsoft. Sign in again in Setup.")
+            T("Signed out of Microsoft. Sign in again in Source.")
         }
-        is XboxException.SignInRefused -> T("Microsoft refused the sign-in for Remote Play. Sign in again in Setup.")
-        is XboxException.NotListed -> T("This Xbox isn't on your Microsoft account's list any more. Choose it again in Setup.")
+        is XboxException.SignInRefused -> T("Microsoft refused the sign-in for Remote Play. Sign in again in Source.")
+        is XboxException.NotListed -> T("This Xbox isn't on your Microsoft account's list any more. Choose it again in Source.")
         is XboxException.NotReady -> T("The Xbox didn't get ready to stream. Check that it's on or asleep (not off), then try again.")
         is XboxException.Refused -> when (e.kind) {
             XboxRefusal.REMOTE_FEATURES_OFF -> T("Remote features are off on the Xbox: Settings › Devices & connections › Remote features.")
