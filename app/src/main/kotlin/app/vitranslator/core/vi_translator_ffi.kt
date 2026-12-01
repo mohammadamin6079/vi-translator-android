@@ -897,6 +897,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vi_translator_ffi_checksum_method_engine_process_frame(
     ): Int
+    external fun uniffi_vi_translator_ffi_checksum_method_engine_process_frame_at(
+    ): Int
     external fun uniffi_vi_translator_ffi_checksum_method_engine_read_areas(
     ): Int
     external fun uniffi_vi_translator_ffi_checksum_method_engine_read_pages_folder(
@@ -1058,6 +1060,8 @@ internal object UniffiLib {
     external fun uniffi_vi_translator_ffi_fn_method_engine_process_areas(`ptr`: Long,`frameWidth`: Int,`frameHeight`: Int,`areas`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_vi_translator_ffi_fn_method_engine_process_frame(`ptr`: Long,`rgba`: RustBuffer.ByValue,`width`: Int,`height`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
+    external fun uniffi_vi_translator_ffi_fn_method_engine_process_frame_at(`ptr`: Long,`address`: Long,`len`: Long,`width`: Int,`height`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_vi_translator_ffi_fn_method_engine_read_areas(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1525,6 +1529,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vi_translator_ffi_checksum_method_engine_process_frame() and 0xFFFF) != 35236) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vi_translator_ffi_checksum_method_engine_process_frame_at() and 0xFFFF) != 12415) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vi_translator_ffi_checksum_method_engine_read_areas() and 0xFFFF) != 51388) {
@@ -2649,6 +2656,13 @@ public interface EngineInterface {
     fun `processFrame`(`rgba`: kotlin.ByteArray, `width`: kotlin.UInt, `height`: kotlin.UInt): kotlin.ULong
     
     /**
+     * The same as `process_frame`, the picture read from the app's own memory (`address`, `len` bytes): handed over
+     * as a ByteArray, the bridge copied a 1080p frame's 8 MB a byte at a time, about 50 ms on a phone; read from where
+     * it is, one copy of a few ms. The app keeps that memory as it is until this returns.
+     */
+    fun `processFrameAt`(`address`: kotlin.ULong, `len`: kotlin.ULong, `width`: kotlin.UInt, `height`: kotlin.UInt): kotlin.ULong
+    
+    /**
      * The areas of the frame the engine reads (the profile in use), as fractions of the frame.
      */
     fun `readAreas`(): List<ReadArea>
@@ -3180,6 +3194,29 @@ open class Engine: Disposable, AutoCloseable, EngineInterface
         it,
         
         FfiConverterByteArray.lower(`rgba`),
+        FfiConverterUInt.lower(`width`),
+        FfiConverterUInt.lower(`height`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The same as `process_frame`, the picture read from the app's own memory (`address`, `len` bytes): handed over
+     * as a ByteArray, the bridge copied a 1080p frame's 8 MB a byte at a time, about 50 ms on a phone; read from where
+     * it is, one copy of a few ms. The app keeps that memory as it is until this returns.
+     */
+    @Throws(CoreException::class)override fun `processFrameAt`(`address`: kotlin.ULong, `len`: kotlin.ULong, `width`: kotlin.UInt, `height`: kotlin.UInt): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.uniffi_vi_translator_ffi_fn_method_engine_process_frame_at(
+        it,
+        
+        FfiConverterULong.lower(`address`),
+        FfiConverterULong.lower(`len`),
         FfiConverterUInt.lower(`width`),
         FfiConverterUInt.lower(`height`),_status)
 }

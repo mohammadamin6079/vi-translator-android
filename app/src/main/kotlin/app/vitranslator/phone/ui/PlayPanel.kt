@@ -56,6 +56,9 @@ class PlayPanel(h: Host) : Panel(h) {
 
     /** the stream's video as it plays ([app.vitranslator.phone.ps.VideoOut]), under the preview */
     private val video = android.view.SurfaceView(h.act)
+
+    /** the stream running at the last refresh (its picture cleared when it stops) */
+    private var wasRunning = false
     private val glance = k.column()
     private val statusDot = View(h.act)
     private val statusText = k.text("", k.base - 1f, k.text, k.bold).apply {
@@ -244,6 +247,7 @@ class PlayPanel(h: Host) : Panel(h) {
             val url = App.core.localViewerUrl()
             if (url != null) h.ui {
                 overlayUrl = url
+                tvPage.webViewClient = retryingPage(url)
                 tvPage.loadUrl(url)
                 tvPage.visibility = View.VISIBLE
                 // (the TV page draws the translations: the preview's own drawing of them stops)
@@ -253,6 +257,16 @@ class PlayPanel(h: Host) : Panel(h) {
         // (without the core's TV page, the preview draws the translations itself: this phone's overlay switch too)
         if (overlayUrl == null) preview.drawText = cfg.bool("device_overlays", true)
         val running = Live.state in listOf(Live.State.STARTING, Live.State.CONNECTING, Live.State.READING)
+        // (stopped: the picture goes — the stream's video surface kept its last frame on screen, frozen; hidden, its
+        // surface goes with it, and a new one comes when it's shown again for the next stream)
+        if (running != wasRunning) {
+            wasRunning = running
+            video.visibility = if (running) View.VISIBLE else View.INVISIBLE
+            if (!running) {
+                preview.picture = null
+                stageMessage()
+            }
+        }
         fullState()
         start.text = if (running) T("Stop") else T("Start translating")
         start.background = if (running) k.round(k.panel2, 999, k.muted, 1.5) else k.sunset(999)
@@ -592,6 +606,30 @@ class PlayPanel(h: Host) : Panel(h) {
         }
     }
 
+    /**
+     * The overlay page's loader: a page that didn't load (the core's server slow to answer, the app just
+     * started) is loaded again a second later, its error page never shown over the picture.
+     */
+    private fun retryingPage(url: String) = object : android.webkit.WebViewClient() {
+        private var failed = false
+
+        override fun onPageStarted(view: android.webkit.WebView, started: String?, favicon: android.graphics.Bitmap?) {
+            failed = false
+        }
+
+        override fun onReceivedError(view: android.webkit.WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
+            if (!request.isForMainFrame) return
+            failed = true
+            view.visibility = View.INVISIBLE
+            view.postDelayed({ view.loadUrl(url) }, 1000)
+        }
+
+        override fun onPageFinished(view: android.webkit.WebView, loaded: String?) {
+            if (failed) return
+            if (view.visibility == View.INVISIBLE) view.visibility = View.VISIBLE
+        }
+    }
+
     private fun fullScreen(byTurning: Boolean = false) {
         if (fullDialog != null) return
         val d = Dialog(h.act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
@@ -619,6 +657,7 @@ class PlayPanel(h: Host) : Panel(h) {
                 overlaySizes(settings)
                 isClickable = false
                 isFocusable = false
+                webViewClient = retryingPage(u)
                 loadUrl(u)
             }
             w

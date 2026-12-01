@@ -80,8 +80,18 @@ class RustCore(context: Context, recognizer: Recognizer) : Core {
         }
     }
 
-    override fun processFrame(rgba: ByteArray, width: Int, height: Int): Long =
-        engine.processFrame(rgba, width.toUInt(), height.toUInt()).toLong()
+    /** the frame handed to the core from here: native memory, kept and reused (frames are read one at a time) */
+    private var frameBuf: java.nio.ByteBuffer? = null
+
+    override fun processFrame(rgba: ByteArray, width: Int, height: Int): Long {
+        // (handed as a ByteArray the bridge copied the 8 MB of a 1080p frame a byte at a time, ~50 ms: in native memory
+        // the core takes it in one copy)
+        val buf = frameBuf?.takeIf { it.capacity() >= rgba.size } ?: java.nio.ByteBuffer.allocateDirect(rgba.size).also { frameBuf = it }
+        buf.clear()
+        buf.put(rgba, 0, rgba.size)
+        val address = com.sun.jna.Pointer.nativeValue(com.sun.jna.Native.getDirectBufferPointer(buf))
+        return engine.processFrameAt(address.toULong(), rgba.size.toULong(), width.toUInt(), height.toUInt()).toLong()
+    }
 
     override fun noPicture() {
         engine.noPicture()
