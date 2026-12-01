@@ -70,9 +70,54 @@ class Ps5Link(private val h: Host, private val redraw: () -> Unit) {
         val accountOk = validAccount(Ps5.accountId(h.act))
         // (PSN first, as Sony's own app: the step that may take a few tries; finding the PS5 next, then
         // its PIN at once, which lasts only about 5 minutes)
+        // (where the player is in the three steps, at a glance)
+        val d1 = accountOk && !editingAccount
+        val d2 = addressOk && !editingAddress
+        into.addView(stepper(listOf(T("Sign in to PSN") to d1, T("Find your PS5") to d2, T("Enter the PIN from the PS5") to false)))
         into.addView(step(1, T("Sign in to PSN"), accountOk && !editingAccount, true, signInStep(accountOk)))
         into.addView(step(2, T("Find your PS5"), addressOk && !editingAddress, accountOk && !editingAccount, findStep(addressOk)))
         into.addView(step(3, T("Enter the PIN from the PS5"), false, addressOk && accountOk && !editingAddress && !editingAccount, pinStep()))
+    }
+
+    /** The three steps as numbered dots on a line, the steps done ticked and the next one lit. */
+    private fun stepper(steps: List<Pair<String, Boolean>>): View {
+        val next = steps.indexOfFirst { !it.second }
+        val r = LinearLayout(h.act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            isBaselineAligned = false
+            layoutParams = lp(16)
+        }
+        for ((i, s) in steps.withIndex()) {
+            val done = s.second
+            val dot = k.text(if (done) "✓" else (i + 1).toString(), k.base, if (done || i == next) Color.WHITE else k.muted, k.bold).apply {
+                gravity = Gravity.CENTER
+                background = when {
+                    done -> k.round(k.ok, 999)
+                    i == next -> k.sunset(999)
+                    else -> k.round(k.panel3, 999)
+                }
+                layoutParams = LinearLayout.LayoutParams(k.dp(34), k.dp(34))
+            }
+            // (the line to the next step, beside the dot: lit once this one is done)
+            fun line(show: Boolean, lit: Boolean) = View(h.act).apply {
+                setBackgroundColor(if (!show) Color.TRANSPARENT else if (lit) k.ok else k.line)
+                layoutParams = LinearLayout.LayoutParams(0, k.dp(2), 1f)
+            }
+            val dots = LinearLayout(h.act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(line(i > 0, steps.getOrNull(i - 1)?.second == true))
+                addView(dot)
+                addView(line(i < steps.size - 1, done))
+            }
+            val label = k.text(s.first, k.base - 2.5f, if (done || i == next) k.text else k.muted, k.bold).apply {
+                gravity = Gravity.CENTER
+                maxLines = 2
+                setPadding(k.dp(2), k.dp(6), k.dp(2), 0)
+            }
+            r.addView(k.column(dots, label), LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        return r
     }
 
     // ---- the frame of a step: its number (or ✓), its title, then what it asks
@@ -88,14 +133,14 @@ class Ps5Link(private val h: Host, private val redraw: () -> Unit) {
             layoutParams = LinearLayout.LayoutParams(k.dp(30), k.dp(30))
         }
         val head = k.row(badge, k.grow(k.text(title, k.base + 1f, if (open || done) k.text else k.muted, k.bold)), gap = 12)
-        val card = k.card(14, head)
+        val card = k.box(16, head)
         card.layoutParams = lp(12)
         if (!open && !done) {
             card.alpha = 0.6f
             return card
         }
         card.addView(content, LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(10) })
-        if (open && !done) card.background = k.round(k.panel, 14, k.accentUi, 1.5)
+        if (open && !done) card.background = k.round(k.panel, 22, k.accentUi, 1.5)
         return card
     }
 
@@ -415,17 +460,16 @@ class Ps5Link(private val h: Host, private val redraw: () -> Unit) {
     // ---- linked
 
     private fun linked(into: LinearLayout, c: app.vitranslator.phone.ps.PsConsole) {
-        val icon = k.icon(R.drawable.ic_source, k.ok, 26).apply {
-            background = k.round(0x2228c08a, 12)
-            setPadding(k.dp(10), k.dp(10), k.dp(10), k.dp(10))
-            layoutParams = LinearLayout.LayoutParams(k.dp(48), k.dp(48))
+        val icon = k.icon(R.drawable.ic_profile, k.ok, 30).apply {
+            background = k.round((k.ok and 0x00ffffff) or 0x22000000, 18, (k.ok and 0x00ffffff) or 0x66000000)
+            layoutParams = LinearLayout.LayoutParams(k.dp(60), k.dp(60))
             scaleType = android.widget.ImageView.ScaleType.CENTER
         }
-        val card = k.card(14,
-            k.row(icon, k.grow(k.column(
-                k.text(c.nickname.ifEmpty { "PS5" }, k.base + 1.5f, k.text, k.bold),
-                k.text("✓ " + T("Linked") + " · " + c.host, k.base - 1f, k.ok, k.bold).apply { textAlignment = View.TEXT_ALIGNMENT_VIEW_START },
-            )), gap = 12),
+        val card = k.box(18,
+            k.row(k.grow(k.column(
+                k.text(c.nickname.ifEmpty { "PS5" }, k.base + 4f, k.text, k.heavy),
+                k.text("✓ " + T("Linked") + " · " + c.host, k.base - 0.5f, k.ok, k.bold).apply { textAlignment = View.TEXT_ALIGNMENT_VIEW_START },
+            )), icon, gap = 14),
             k.muted(T("Start translating connects to it with Remote Play. If it is in rest mode, Wake turns it on."), small = true).apply { setPadding(0, k.dp(10), 0, 0) },
             k.row(
                 k.grow(k.button(T("Wake the PS5")) {
@@ -441,13 +485,24 @@ class Ps5Link(private val h: Host, private val redraw: () -> Unit) {
                 }),
             ).apply { layoutParams = lp(12) },
         )
-        card.layoutParams = lp(12)
+        // (a soft teal glow: linked)
+        card.background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+            intArrayOf((k.ok and 0x00ffffff) or 0x26000000, k.panel, (k.pink and 0x00ffffff) or 0x1a000000),
+        ).apply {
+            cornerRadius = k.dp(24).toFloat()
+            setStroke(k.dp(1), (k.ok and 0x00ffffff) or 0x55000000)
+        }
+        card.layoutParams = lp(16)
         into.addView(card)
-        into.addView(k.field(T("Stream quality"), k.select(listOf("1080" to "1080p", "720" to "720p"), StreamOptions.resolution(h.cfg.c, "ps5_resolution", StreamOptions.PS_DEFAULT_RESOLUTION).toString()) {
+        val quality = k.segmented(listOf("720" to "720p", "1080" to "1080p"), StreamOptions.resolution(h.cfg.c, "ps5_resolution", StreamOptions.PS_DEFAULT_RESOLUTION).toString()) {
             h.cfg.put("ps5_resolution", it.toInt())
             redraw()
-        },
-            T("1080p reads small text best; 720p for a slower home network.")))
+        }.apply { layoutParams = LinearLayout.LayoutParams(k.dp(180), -2) }
+        into.addView(k.box(16,
+            k.row(k.grow(k.text(T("Stream quality"), k.base + 1.5f, k.text, k.heavy)), quality, gap = 12),
+            k.muted(T("1080p reads small text best; 720p for a slower home network."), small = true).apply { setPadding(0, k.dp(10), 0, 0) },
+        ).apply { layoutParams = lp(14) })
     }
 
     private fun stop() {
