@@ -76,7 +76,8 @@ class XboxStream(
     enum class State { CONNECTING, STREAMING, ENDED, FAILED }
 
     // (nothing scheduled runs after Stop: a delayed task would otherwise still run once the worker is shut down)
-    private val worker: ScheduledExecutorService = (Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "xbox-stream").apply { isDaemon = true } } as java.util.concurrent.ScheduledThreadPoolExecutor).apply {
+    // (a pool of one made here: newSingleThreadScheduledExecutor's is wrapped, and casting it crashed every start)
+    private val worker: ScheduledExecutorService = java.util.concurrent.ScheduledThreadPoolExecutor(1) { r -> Thread(r, "xbox-stream").apply { isDaemon = true } }.apply {
         executeExistingDelayedTasksAfterShutdownPolicy = false
         continueExistingPeriodicTasksAfterShutdownPolicy = false
     }
