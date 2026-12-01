@@ -100,8 +100,8 @@ class XboxLink(private val h: Host, private val redraw: () -> Unit) {
         val c = k.column(k.row(badge, k.grow(k.text(title, k.base + 0.5f, if (open) k.text else k.muted, k.bold)), gap = 10))
         if (open) c.addView(content.apply { setPadding(k.dp(34), k.dp(6), 0, 0) })
         return c.apply {
-            background = k.round(k.panel, 14, k.line)
-            setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12))
+            background = k.round(k.panel, 22, if (open && !done) k.accentUi else k.line, if (open && !done) 1.5 else 1)
+            setPadding(k.dp(16), k.dp(14), k.dp(16), k.dp(14))
             layoutParams = lp(10)
         }
     }

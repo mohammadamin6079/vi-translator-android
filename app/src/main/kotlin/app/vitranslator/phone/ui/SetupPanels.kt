@@ -31,20 +31,72 @@ class SourcePanel(h: Host) : Panel(h) {
     override fun refresh() {
         view.removeAllViews()
         val prefs = Prefs(h.act)
-        add(k.h3(T("Picture source")))
-        add(k.muted(T("The phone reads the game from your console over the home network; the TV keeps showing the console as usual. Only the translations go to the TV.")))
-        add(k.gap(10))
-        add(consoleChoice("ps5", "PlayStation 5", T("PS Remote Play: the phone streams the PS5's picture to read it (no sound). Works with the phone's screen off."), prefs.console == "ps5"))
-        add(k.gap(8))
-        add(consoleChoice("xbox", "Xbox", if (prefs.xboxWebPlayer) T("Microsoft's Remote Play player, in the app. Keep the phone's screen on while playing.") else T("Xbox Remote Play: the phone streams the Xbox's picture to read it (no sound). Works with the phone's screen off."), prefs.console == "xbox"))
-        add(k.gap(8))
-        add(consoleChoice("card", T("Capture card"), T("Any console: its HDMI goes into a USB capture card plugged into the phone. Works with the phone's screen off."), prefs.console == "card"))
+        add(k.pageTitle(T("Source"), T("Where the app reads the game's picture from")))
+        // (the consoles as three tiles; what the chosen one does under them)
+        add(LinearLayout(h.act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            isBaselineAligned = false
+            addView(consoleTile("ps5", R.drawable.ic_profile, "PlayStation 5", prefs.console == "ps5"), LinearLayout.LayoutParams(0, -1, 1f))
+            addView(consoleTile("xbox", R.drawable.ic_source, "Xbox", prefs.console == "xbox"), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = k.dp(10) })
+            addView(consoleTile("card", R.drawable.ic_camera, T("Capture card"), prefs.console == "card"), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = k.dp(10) })
+        })
+        val about = when (prefs.console) {
+            "ps5" -> T("PS Remote Play: the phone streams the PS5's picture to read it (no sound). Works with the phone's screen off.")
+            "xbox" -> if (prefs.xboxWebPlayer) T("Microsoft's Remote Play player, in the app. Keep the phone's screen on while playing.") else T("Xbox Remote Play: the phone streams the Xbox's picture to read it (no sound). Works with the phone's screen off.")
+            "card" -> T("Any console: its HDMI goes into a USB capture card plugged into the phone. Works with the phone's screen off.")
+            else -> T("The phone reads the game from your console over the home network; the TV keeps showing the console as usual. Only the translations go to the TV.")
+        }
+        add(k.muted(about, small = true).apply { setPadding(k.dp(4), k.dp(12), k.dp(4), 0) })
         if (prefs.console == "ps5") ps5Setup()
         if (prefs.console == "xbox") xboxSetup()
         if (prefs.console == "card") cardSetup() else stopWatchingCard()
-        add(k.h3(T("Timing")))
-        timing()
-        if (prefs.console == "ps5" || (prefs.console == "xbox" && !prefs.xboxWebPlayer)) streaming(prefs)
+        fold("timing", R.drawable.ic_refresh, T("Timing")) { timing() }
+        if (prefs.console == "ps5" || (prefs.console == "xbox" && !prefs.xboxWebPlayer)) fold("streaming", R.drawable.ic_source, T("Streaming")) { streaming(prefs) }
+    }
+
+    /**
+     * A section that opens and closes (Timing, Streaming): its name in a box, the settings [build] adds
+     * under it while it's open. Whether it's open is kept while the app runs.
+     */
+    private fun fold(id: String, icon: Int, title: String, build: () -> Unit) {
+        val open = id in opened
+        val chevron = k.chevron().apply { rotation = if (open) 90f * (if (T.rtl) -1 else 1) else 0f }
+        val head = k.row(k.iconChip(icon, k.accentUi, 44, 22), k.grow(k.text(title, k.base + 1.5f, k.text, k.heavy)), chevron, gap = 14).apply {
+            minimumHeight = k.dp(52)
+            isClickable = true
+            setOnClickListener {
+                if (open) opened -= id else opened += id
+                refresh()
+            }
+        }
+        val box = k.box(16, head).apply { layoutParams = lp(14) }
+        add(box)
+        if (!open) return
+        val before = view.childCount
+        build()
+        val kids = (before until view.childCount).map { view.getChildAt(it) }
+        kids.forEach { view.removeView(it) }
+        kids.forEach { box.addView(it) }
+    }
+
+    private fun consoleTile(id: String, icon: Int, name: String, on: Boolean): View = k.column(
+        k.icon(icon, if (on) k.orange else k.muted, 26),
+        k.text(name, k.base - 0.5f, if (on) k.text else k.muted, k.bold).apply {
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, k.dp(8), 0, 0)
+        },
+    ).apply {
+        gravity = android.view.Gravity.CENTER
+        background = if (on) k.round(k.panel2, 20, k.accentUi, 2) else k.round(k.panel, 20, k.line)
+        setPadding(k.dp(6), k.dp(16), k.dp(6), k.dp(14))
+        isClickable = true
+        contentDescription = name
+        setOnClickListener {
+            if (Prefs(h.act).console != id) {
+                Prefs(h.act).console = id
+                refresh()
+            }
+        }
     }
 
     private fun lp(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(top) }
@@ -58,7 +110,6 @@ class SourcePanel(h: Host) : Panel(h) {
     private fun streaming(prefs: Prefs) {
         val items = Schema.items("streaming")
         if (items.isEmpty()) return
-        add(k.h3(T("Streaming")))
         val ps = prefs.console == "ps5"
         for (i in items) {
             val key = i.optString("key")
@@ -77,22 +128,6 @@ class SourcePanel(h: Host) : Panel(h) {
         add(k.muted(T("With the hardware decoder: asks the phone's decoder to give each frame at once (Android 11 and later, and some phone makers' decoders). Off: as before."), small = true))
     }
 
-    private fun consoleChoice(id: String, name: String, about: String, on: Boolean): View {
-        val c = k.column(
-            k.row(k.icon(when (id) { "ps5" -> R.drawable.ic_source; "card" -> R.drawable.ic_camera; else -> R.drawable.ic_tv }, if (on) k.accentUi else k.muted, 20), k.grow(k.text(name, k.base + 0.5f, k.text, k.bold)),
-                k.icon(R.drawable.ic_check, if (on) k.accentUi else Color.TRANSPARENT, 18), gap = 10),
-            k.muted(about, small = true).apply { setPadding(0, k.dp(4), 0, 0) },
-        ).apply {
-            background = k.round(if (on) k.accentSoft else k.panel, 14, if (on) k.accentUi else k.line, if (on) 1.5 else 1)
-            setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12))
-            setOnClickListener {
-                Prefs(h.act).console = id
-                refresh()
-            }
-        }
-        return c
-    }
-
     /** stops watching USB and the cameras (while the card's setup shows) */
     private var unwatchCard: (() -> Unit)? = null
 
@@ -105,7 +140,7 @@ class SourcePanel(h: Host) : Panel(h) {
         if (unwatchCard == null) unwatchCard = app.vitranslator.phone.card.UsbCards.watch(h.act) {
             if (Prefs(h.act).console == "card") refresh() else stopWatchingCard()
         }
-        add(k.h3(T("Capture card")))
+        add(k.section(T("Capture card")))
         add(k.muted("1. " + T("Plug the console's HDMI into the card's HDMI in, and the card's HDMI out into the TV (if it has one).")))
         add(k.muted("2. " + T("Plug the card's USB into the phone (USB-C, or with a USB-C adapter or hub).")))
         add(k.muted("3. " + T("Press Start translating in Play.")))
@@ -206,6 +241,10 @@ class SourcePanel(h: Host) : Panel(h) {
         stopWatchingCard()
     }
 
+    companion object {
+        /** the sections open (Timing, Streaming) */
+        private val opened = HashSet<String>()
+    }
 }
 
 // ------------------------------------------------------------------------------------- Show on
