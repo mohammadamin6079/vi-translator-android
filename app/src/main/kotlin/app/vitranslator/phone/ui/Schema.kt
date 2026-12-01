@@ -127,11 +127,12 @@ fun disable(v: View) {
 fun Cfg.value(k: String): Any? = if (c.has(k) && !c.isNull(k)) c.opt(k) else null
 
 /**
- * A section's items for config.json's settings, those whose `when` holds, each drawn and saved
+ * A section's items for config.json's settings ([only] those it lets through), those whose `when` holds, each drawn and saved
  * straight to the settings; [changed] is told after each change (to redraw what depends on it).
  */
-fun Panel.configItems(section: String, changed: ((String) -> Unit)? = null) {
+fun Panel.configItems(section: String, only: ((JSONObject) -> Boolean)? = null, changed: ((String) -> Unit)? = null) {
     for (i in Schema.items(section)) {
+        if (only != null && !only(i)) continue
         if (!Schema.holds(i.optJSONArray("when")) { cfg.value(it) ?: Schema.item(section, it)?.opt("default") }) continue
         val v = k.item(i, { cfg.value(it) }) { key, x ->
             cfg.put(key, x)
