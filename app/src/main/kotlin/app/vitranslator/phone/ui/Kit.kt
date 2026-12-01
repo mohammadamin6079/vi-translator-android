@@ -422,6 +422,8 @@ class Kit(val ctx: Context, val dark: Boolean) {
     fun segmented(options: List<Pair<String, String>>, value: String, changed: (String) -> Unit): LinearLayout {
         val bar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
+            // (a two-line option would push the others down to its first line's baseline)
+            isBaselineAligned = false
             background = round(panel, 999, line)
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
@@ -435,9 +437,10 @@ class Kit(val ctx: Context, val dark: Boolean) {
             }
         }
         for ((v, label) in options) {
-            val t = text(label, base - 0.5f, muted, bold).apply {
+            val t = text(label, base - 1f, muted, bold).apply {
                 gravity = Gravity.CENTER
-                maxLines = 1
+                setLineSpacing(0f, 1f)
+                maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
                 minHeight = dp(42)
                 setPadding(dp(10), dp(6), dp(10), dp(6))
@@ -450,7 +453,7 @@ class Kit(val ctx: Context, val dark: Boolean) {
                 }
             }
             items += t
-            bar.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            bar.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         }
         paint()
         return bar

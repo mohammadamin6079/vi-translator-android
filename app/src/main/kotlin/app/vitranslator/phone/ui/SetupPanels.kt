@@ -472,12 +472,53 @@ class SnapshotPanel(h: Host) : Panel(h) {
 
 // ------------------------------------------------------------------------------------- Translator
 
-/** Translator: the language, the translation service (with its keys), and the translation memory. */
+/**
+ * Translator, in three short sections: the service (VI Translator's ready translations, the translation
+ * service and its key), the model and style (the language, the model, the Arabic variety, the notes
+ * for the model), and the translation memory. The language is also a chip by the title.
+ */
 class TranslatorPanel(h: Host) : Panel(h) {
     private val memStats = k.callout()
 
     override fun refresh() {
         view.removeAllViews()
+        val langs = App.core.languages()
+        val lang = langs.firstOrNull { it.code == cfg.str("target_lang", "ar") }
+        val engine = cfg.str("engine", "local")
+        // (the title: the service, its model and the language in use; the language as a chip)
+        val model = Schema.items("engine_fields").firstOrNull { it.optString("key").endsWith("_model") && Schema.holds(it.optJSONArray("when")) { k2 -> cfg.value(k2) } }
+            ?.let { m -> Schema.options(m.optJSONArray("options")).firstOrNull { it.first == (cfg.value(m.optString("key")) ?: m.opt("default") ?: "").toString() }?.second?.substringBefore(" — ") }
+        val chip = k.text(lang?.name ?: cfg.str("target_lang"), k.base - 0.5f, k.text, k.bold).apply {
+            setCompoundDrawablesRelativeWithIntrinsicBounds(k.tinted(R.drawable.ic_globe, k.accentUi, 18), null, null, null)
+            compoundDrawablePadding = k.dp(8)
+            background = k.round(k.panel, 999, k.line)
+            setPadding(k.dp(14), k.dp(10), k.dp(14), k.dp(10))
+            isClickable = true
+            contentDescription = T("Language")
+            setOnClickListener { pickLanguage(langs) }
+        }
+        add(k.pageTitle(T("Translator"), listOfNotNull(model ?: Schema.engineName(engine), lang?.name).joinToString(" · "), chip))
+        add(k.segmented(listOf("service" to T("Service"), "model" to T("Model & style"), "memory" to T("Memory")), part) {
+            part = it
+            refresh()
+        })
+        when (part) {
+            "model" -> modelPart(langs)
+            "memory" -> memoryPart()
+            else -> servicePart(engine)
+        }
+    }
+
+    private fun pickLanguage(langs: List<app.vitranslator.phone.core.Language>) {
+        k.pick(T("Language"), langs.map { it.code to if (it.english.isEmpty() || it.english == it.name) it.name else "${it.english} — ${it.name}" }, cfg.str("target_lang", "ar")) {
+            cfg.put("target_lang", it, now = true)
+            refresh()
+        }
+    }
+
+    // ---- the service
+
+    private fun servicePart(engine: String) {
         // VI Translator's ready translations first (on by default): turning them off asks first, as every line
         // then waits for the translator (and with "Translation memory only", lines not in the player's own memory
         // aren't translated at all)
@@ -496,52 +537,152 @@ class TranslatorPanel(h: Host) : Panel(h) {
                 cfg.put("shared_translations", false)
             }
         }
-        add(k.card(12, shared, k.muted(T("Most GTA VI lines are already translated and reviewed, and are shown instantly. Only lines not found there go to the translator chosen below. Keep this on: with it off, every line waits for the translator and translations come much slower."), small = true)))
-        add(k.h3(T("Language")))
-        val langs = App.core.languages()
+        add(k.box(14, shared, k.muted(T("Most GTA VI lines are already translated and reviewed, and are shown instantly. Only lines not found there go to the translator chosen below. Keep this on: with it off, every line waits for the translator and translations come much slower."), small = true)).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(16) }
+        })
+
+        add(k.section(T("Translation service")))
+        // (the core's list: on a phone, "local" is the translation memory only; it alone takes the whole width)
+        val engines = Schema.list("engines")
+        val local = engines.filter { it.optString("id") == "local" }
+        val others = engines.filter { it.optString("id") != "local" }
+        for (e in local) add(engineCard(e, engine))
+        for (pair in others.chunked(2)) {
+            add(LinearLayout(h.act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(engineCard(pair[0], engine), LinearLayout.LayoutParams(0, -1, 1f))
+                if (pair.size > 1) addView(engineCard(pair[1], engine), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = k.dp(10) })
+                else addView(View(h.act), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = k.dp(10) })
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(10) }
+            })
+        }
+        engines.firstOrNull { it.optString("id") == engine }?.let { e ->
+            add(k.muted(T(e.optString("about")), small = true).apply { setPadding(k.dp(4), k.dp(12), k.dp(4), 0) })
+        }
+        add(k.muted(T("The phone app has no free offline model: lines the translation memory knows (reviewed translations from vitranslator.app) are free; for the others choose DeepL, Azure, Google, LibreTranslate, Claude or ChatGPT."), small = true).apply { setPadding(k.dp(4), k.dp(8), k.dp(4), 0) })
+        // the service's key (and server or region): the core's settings schema
+        val keys = k.column()
+        val before = view.childCount
+        configItems("engine_fields", only = { it.optString("kind") in listOf("password", "text") })
+        // (moved into a box of their own)
+        val fields = (before until view.childCount).map { view.getChildAt(it) }
+        if (fields.isNotEmpty()) {
+            fields.forEach { view.removeView(it) }
+            fields.forEach { keys.addView(it) }
+            keys.addView(k.muted(T("Keys are saved only on this phone, in the app's settings."), small = true).apply { setPadding(0, k.dp(10), 0, 0) })
+            add(k.box(14, keys).apply {
+                setPadding(k.dp(16), k.dp(4), k.dp(16), k.dp(14))
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(16) }
+            })
+        }
+    }
+
+    private fun engineCard(e: org.json.JSONObject, engine: String): View {
+        val id = e.optString("id")
+        val on = id == engine
+        val radio = View(h.act).apply {
+            background = if (on) k.sunset(999) else k.round(Color.TRANSPARENT, 999, k.muted, 1.5)
+            layoutParams = LinearLayout.LayoutParams(k.dp(22), k.dp(22))
+        }
+        val badge = k.text(T(e.optString("badge")), k.base - 1.5f, if (on) k.orange else k.muted, if (on) k.bold else k.regular)
+        return k.row(k.grow(k.column(k.text(T(e.optString("name")), k.base + 0.5f, k.text, k.bold), badge)), radio, gap = 10).apply {
+            background = if (on) k.round(k.panel2, 18, k.accentUi, 2) else k.round(k.panel, 18, k.line)
+            setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12))
+            minimumHeight = k.dp(70)
+            isClickable = true
+            setOnClickListener {
+                cfg.put("engine", id)
+                refresh()
+            }
+        }
+    }
+
+    // ---- the model and style
+
+    private fun modelPart(langs: List<app.vitranslator.phone.core.Language>) {
+        add(k.section(T("Language")))
         add(k.select(langs.map { it.code to if (it.english.isEmpty() || it.english == it.name) it.name else "${it.english} — ${it.name}" }, cfg.str("target_lang", "ar"), T("Language")) {
             cfg.put("target_lang", it, now = true)
             refresh()
         })
-        add(k.muted(T("The phone app has no free offline model: lines the translation memory knows (reviewed translations from vitranslator.app) are free; for the others choose DeepL, Azure, Google, LibreTranslate, Claude or ChatGPT."), small = true).apply { setPadding(0, k.dp(6), 0, 0) })
-
-        add(k.h3(T("Translation service")))
-        val engine = cfg.str("engine", "local")
-        // (the core's list: on a phone, "local" is the translation memory only)
-        for (e in Schema.list("engines")) {
-            val id = e.optString("id")
-            val on = engine == id
-            val name = T(e.optString("name"))
-            val badge = T(e.optString("badge"))
-            val about = T(e.optString("about"))
-            add(k.column(
-                k.row(k.grow(k.text(name, k.base, k.text, k.bold)), k.badge(badge, on)),
-                k.muted(about, small = true).apply { setPadding(0, k.dp(4), 0, 0) },
-            ).apply {
-                background = k.round(if (on) k.accentSoft else k.panel, 12, if (on) k.accentUi else k.line, if (on) 1.5 else 1)
-                setPadding(k.dp(14), k.dp(10), k.dp(14), k.dp(10))
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) }
-                setOnClickListener {
-                    cfg.put("engine", id)
-                    refresh()
+        var any = false
+        for (i in Schema.items("engine_fields")) {
+            val kind = i.optString("kind")
+            if (kind == "password" || kind == "text") continue
+            if (!Schema.holds(i.optJSONArray("when")) { cfg.value(it) ?: Schema.item("engine_fields", it)?.opt("default") }) continue
+            any = true
+            val key = i.optString("key")
+            val v = (cfg.value(key) ?: i.opt("default") ?: "").toString()
+            when {
+                key.endsWith("_model") -> {
+                    add(k.section(T(i.optString("label"))))
+                    add(modelCards(Schema.options(i.optJSONArray("options")), v) { cfg.put(key, it); refresh() })
                 }
+                kind == "select" -> {
+                    add(k.section(T(i.optString("label"))))
+                    add(chips(Schema.options(i.optJSONArray("options")), v) { cfg.put(key, it); refresh() })
+                }
+                else -> add(k.item(i, { cfg.value(it) }) { k2, x -> cfg.put(k2, x) })
+            }
+        }
+        if (!any) add(k.callout(T("This service has no model or style to choose.")).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(16) }
+        })
+    }
+
+    /** The models side by side: the name big, what it costs under it ("Claude Haiku 5.5 — cheapest, fast"). */
+    private fun modelCards(options: List<Pair<String, String>>, value: String, picked: (String) -> Unit): View {
+        val r = LinearLayout(h.act).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((i, o) in options.withIndex()) {
+            val on = o.first == value
+            val name = o.second.substringBefore(" — ")
+            val note = o.second.substringAfter(" — ", "")
+            val c = k.column(
+                k.text(name, k.base, k.text, k.heavy).apply { gravity = android.view.Gravity.CENTER; textDirection = View.TEXT_DIRECTION_LTR },
+                k.text(note, k.base - 2f, if (on) k.orange else k.muted, if (on) k.bold else k.regular).apply { gravity = android.view.Gravity.CENTER; setPadding(0, k.dp(4), 0, 0) },
+            ).apply {
+                gravity = android.view.Gravity.CENTER
+                background = if (on) k.round(k.panel2, 18, k.accentUi, 2) else k.round(k.panel, 18, k.line)
+                setPadding(k.dp(8), k.dp(14), k.dp(8), k.dp(14))
+                isClickable = true
+                setOnClickListener { if (!on) picked(o.first) }
+            }
+            r.addView(c, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i > 0) marginStart = k.dp(8) })
+        }
+        return r
+    }
+
+    /** A short choice as pills in a row (the Arabic variety): the chosen one in the sunset. */
+    private fun chips(options: List<Pair<String, String>>, value: String, picked: (String) -> Unit): View {
+        val r = k.row(gap = 8)
+        for (o in options) {
+            val on = o.first == value
+            r.addView(k.text(o.second, k.base, if (on) Color.WHITE else k.text, k.bold).apply {
+                background = if (on) k.sunset(999) else k.round(k.panel, 999, k.line)
+                setPadding(k.dp(18), k.dp(12), k.dp(18), k.dp(12))
+                isClickable = true
+                setOnClickListener { if (!on) picked(o.first) }
             })
         }
-        // the service's fields (the core's settings schema: the Arabic variety only for Arabic)
-        configItems("engine_fields")
-        add(k.muted(T("Keys are saved only on this phone, in the app's settings."), small = true).apply { setPadding(0, k.dp(10), 0, 0) })
+        return k.hscroll(r)
+    }
 
-        add(k.h3(T("Translation memory")))
+    // ---- the translation memory
+
+    private fun memoryPart() {
+        add(k.section(T("Translation memory")))
         add(k.muted(T("Remembers every translated line and reuses it instantly the next time it appears — no translator call, and no waiting for the line to settle."), small = true))
-        add(memStats.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) } })
-        add(k.button(T("Clear memory"), danger = true) {
+        (memStats.parent as? android.view.ViewGroup)?.removeView(memStats)
+        add(memStats.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(12) } })
+        add(k.button(T("Clear memory"), danger = true, icon = R.drawable.ic_trash) {
             k.ask(T("Forget all remembered translations?"), T("Clear memory")) {
                 h.io {
                     val ok = App.core.memoryClear()
                     h.ui { if (!ok) memStats.text = T("Not in the phone app yet: coming with an update.") else tick() }
                 }
             }
-        }.apply { layoutParams = LinearLayout.LayoutParams(-2, -2).apply { topMargin = k.dp(10) } })
+        }.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(12) } })
+        ticks = 0
         tick()
     }
 
@@ -549,7 +690,7 @@ class TranslatorPanel(h: Host) : Panel(h) {
     private var ticks = 0
 
     override fun tick() {
-        if (ticks++ % 2 != 0) return
+        if (part != "memory" || ticks++ % 2 != 0) return
         h.io {
             val m = try {
                 JSONObject(App.core.memoryStatsJson())
@@ -584,5 +725,10 @@ class TranslatorPanel(h: Host) : Panel(h) {
             lines += T("Running for {m} min", "m" to p.optInt("minutes"))
         }
         return lines.joinToString("\n")
+    }
+
+    companion object {
+        /** the section shown (kept while the app runs) */
+        private var part = "service"
     }
 }
