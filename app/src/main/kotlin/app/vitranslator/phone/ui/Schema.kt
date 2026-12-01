@@ -46,6 +46,10 @@ object Schema {
 
     fun obj(name: String): JSONObject = json.optJSONObject(name) ?: JSONObject()
 
+    /** Each read area's and game page's text reader: its label, choices, what's read with PaddleOCR unless chosen
+     *  (null: this build has only the phone's reader). */
+    val readers: JSONObject? get() = json.optJSONObject("readers")
+
     fun strings(name: String): List<String> = json.optJSONArray(name)?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
 
     /** An item's conditions (`when`, `enabled_when`: each `{key, in}` holds) against the values [get] gives. */
@@ -74,7 +78,8 @@ fun Kit.item(i: JSONObject, get: (String) -> Any?, set: (String, Any) -> Unit): 
     val key = i.optString("key")
     val label = T(i.optString("label"))
     val help = i.optString("help").takeIf { it.isNotEmpty() }?.let { T(it) }
-    val v = get(key)?.takeUnless { it == JSONObject.NULL } ?: i.opt("default")
+    // (an empty choice is the item's default too: the text readers' "")
+    val v = get(key)?.takeUnless { it == JSONObject.NULL || it == "" } ?: i.opt("default")
     return when (i.optString("kind")) {
         "check" -> {
             val sw = check(label, v == true) { set(key, it) }

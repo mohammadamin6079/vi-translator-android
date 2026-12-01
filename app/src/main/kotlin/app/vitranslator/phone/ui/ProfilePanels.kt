@@ -250,6 +250,8 @@ class AreasPanel(h: Host) : Panel(h) {
             a.put("background", it)
             changed()
         }))
+        // (the player's own, even with a built-in profile: not one of the area's controls)
+        readerField(k, cfg, listOf("area:$id"))?.let { card.addView(it) }
         c(k.check(T("Match the game's text size"), a.optBoolean("match_size", true)) {
             a.put("match_size", it)
             changed()
@@ -402,6 +404,22 @@ class AreasPanel(h: Host) : Panel(h) {
 private fun contentGroups() = Schema.list("content_groups").map { it.optString("id") to it.optString("title") }
 private fun contentText(id: String) = Schema.obj("content_switches").optJSONObject(id)
 
+/**
+ * The text reader for one item's things ("area:<id>", "page:<switch id>", "chat", "bubble"): the phone's reader or
+ * PaddleOCR, saved in config.json's `readers`. Null where this build has only the phone's reader, or nothing to read.
+ */
+fun readerField(k: Kit, cfg: Cfg, keys: List<String>): View? {
+    val r = Schema.readers ?: return null
+    if (keys.isEmpty()) return null
+    val paddle = r.optJSONArray("paddle_by_default")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+    val cur = cfg.c.optJSONObject("readers")?.optString(keys[0]).takeUnless { it.isNullOrEmpty() } ?: if (keys[0] in paddle) "paddle" else "system"
+    return k.field(T(r.optString("label")), k.select(Schema.options(r.optJSONArray("options")), cur) { v ->
+        val m = cfg.c.optJSONObject("readers") ?: JSONObject().also { cfg.c.put("readers", it) }
+        for (key in keys) m.put(key, v)
+        cfg.touched("readers")
+    })
+}
+
 /** Game pages: the game's own pages that get a hand-made translation, in the game's look. */
 class PagesPanel(h: Host) : Panel(h) {
     override fun refresh() {
@@ -412,8 +430,8 @@ class PagesPanel(h: Host) : Panel(h) {
         val game = cfg.profileGame()
         val box = k.column()
         add(box)
-        // (how the pages are read: PaddleOCR or ML Kit — the core leaves it out where it has no PaddleOCR)
-        if (Schema.items("pages_reader").isNotEmpty()) {
+        // (an older core's one switch for how the pages are read; a newer one has a text reader on each item)
+        if (Schema.readers == null && Schema.items("pages_reader").isNotEmpty()) {
             add(k.section(T("Reading the pages")))
             configItems("pages_reader")
         }
@@ -470,6 +488,7 @@ class PagesPanel(h: Host) : Panel(h) {
                     cfg.touched("profile_opts")
                 })
             scriptText(opt.opt("about")).takeIf { it.isNotEmpty() }?.let { card.addView(k.muted(it, small = true)) }
+            readerField(k, cfg, listOf("page:$id"))?.let { card.addView(it) }
             card.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(10) }
             box.addView(card)
         }
@@ -521,6 +540,15 @@ class PagesPanel(h: Host) : Panel(h) {
                 val words = contentText(g.optString("id")) ?: continue
                 card.addView(k.switch(T(words.optString("name")), groupOn(g)) { setGroup(g, it) })
                 card.addView(k.muted(T(words.optString("about")), small = true))
+                // (what its text reader is for: its pages, its read areas, or the phone's chats or message bubble)
+                val setting = g.optString("setting")
+                val keys = when (setting) {
+                    "phone_text" -> listOf("chat")
+                    "phone_bubble" -> listOf("bubble")
+                    "" -> strings(g, "areas").map { "area:$it" } + strings(g, "pages").map { "page:$it" }
+                    else -> emptyList()
+                }
+                readerField(k, cfg, keys)?.let { card.addView(it) }
             }
         }
         card.addView(k.button(T("Dialogue only")) {
