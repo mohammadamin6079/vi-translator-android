@@ -126,6 +126,8 @@ class PreviewView(private val k: Kit, private val cfg: Cfg) : View(k.ctx) {
         val edit = !cfg.locked()
         for (i in 0 until areas.length()) {
             val a = areas.optJSONObject(i) ?: continue
+            // (a part of the game the app reads by itself, GTA VI's help box: no region to show or edit)
+            if (a.optBoolean("unlisted")) continue
             val r = rectOf(a)
             val sel = a.optString("id") == selected
             val on = a.optBoolean("enabled", true)
@@ -278,7 +280,7 @@ class PreviewView(private val k: Kit, private val cfg: Cfg) : View(k.ctx) {
                 lastY = e.y
                 drag = null
                 dragging = false
-                val areas = (0 until cfg.areas().length()).map { cfg.areas().getJSONObject(it) }
+                val areas = (0 until cfg.areas().length()).map { cfg.areas().getJSONObject(it) }.filter { !it.optBoolean("unlisted") }
                 val handle = k.dp(22)
                 fun near(x: Float, y: Float) = Math.hypot((e.x - x).toDouble(), (e.y - y).toDouble()) < handle
                 // the selected area's corners first (the read area's, then its region's), then the

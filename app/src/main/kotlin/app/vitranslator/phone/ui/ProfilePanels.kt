@@ -182,7 +182,8 @@ class AreasPanel(h: Host) : Panel(h) {
         numbers.clear()
         preview.selected = selected
         val areas = cfg.areas()
-        for (i in 0 until areas.length()) list.addView(areaCard(areas.getJSONObject(i)))
+        // (not the game's parts the app reads by itself, GTA VI's help box: switched in Game pages)
+        for (i in 0 until areas.length()) areas.getJSONObject(i).takeIf { !it.optBoolean("unlisted") }?.let { list.addView(areaCard(it)) }
     }
 
     private fun lp(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(top) }
