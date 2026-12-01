@@ -235,6 +235,7 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
             else -> SourcePanel(this)
         }
         open(p, sub = screen in MORE_SCREENS)
+        followBack()
     }
 
     private fun open(p: Panel, sub: Boolean) {
@@ -261,15 +262,46 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
         }
     }
 
+    /** Back from [screen]: More's screens to More, the others to Home (Home leaves the app). False on Home. */
+    private fun back(): Boolean = when {
+        !loaded || screen == "home" -> false
+        screen in MORE_SCREENS -> {
+            go("more")
+            true
+        }
+        else -> {
+            go("home")
+            true
+        }
+    }
+
+    /**
+     * Android 13 and later: back (the gesture too, which no longer calls onBackPressed) goes through
+     * this callback while a screen other than Home shows; on Home none is registered, so back leaves
+     * the app as the system does it (with its predictive animation).
+     */
+    private var backCallback: Any? = null
+
+    private fun followBack() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val d = onBackInvokedDispatcher
+        val wanted = loaded && screen != "home"
+        val cb = backCallback as? android.window.OnBackInvokedCallback
+        if (wanted && cb == null) {
+            val c = android.window.OnBackInvokedCallback { back() }
+            d.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, c)
+            backCallback = c
+        } else if (!wanted && cb != null) {
+            d.unregisterOnBackInvokedCallback(cb)
+            backCallback = null
+        }
+    }
+
+    // (before Android 13: the back button)
+    @android.annotation.SuppressLint("GestureBackNavigation")
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        // (More's screens go back to More, the other screens to Home, Home leaves the app)
-        when {
-            !loaded -> @Suppress("DEPRECATION") super.onBackPressed()
-            screen in MORE_SCREENS -> go("more")
-            screen != "home" -> go("home")
-            else -> @Suppress("DEPRECATION") super.onBackPressed()
-        }
+        if (!back()) @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     // ---- Host
