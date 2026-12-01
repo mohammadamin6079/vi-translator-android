@@ -46,6 +46,7 @@ class PlayPanel(h: Host) : Panel(h) {
     private val tvPage = android.webkit.WebView(h.act).apply {
         setBackgroundColor(Color.TRANSPARENT)
         settings.javaScriptEnabled = true
+        overlaySizes(settings)
         isClickable = false
         isFocusable = false
         visibility = View.GONE
@@ -441,6 +442,17 @@ class PlayPanel(h: Host) : Panel(h) {
      * takes them at half size); the Play tab's own preview waits meanwhile. Opened by turning the
      * phone ([byTurning]): it follows the phone, and closes when it's upright again.
      */
+    /**
+     * The core's page drawn at the sizes it asks for, as on the desktop: a web view's text otherwise
+     * follows the phone's font size setting, and never goes under 8 px — over the small preview the
+     * game's words are 5 or 6 px high, and their Arabic came out half as big again as the English.
+     */
+    private fun overlaySizes(s: android.webkit.WebSettings) {
+        s.textZoom = 100
+        s.minimumFontSize = 1
+        s.minimumLogicalFontSize = 1
+    }
+
     /** Keeps [page] (in the same FrameLayout as [picture]) exactly over the picture: its size and place. */
     /** [v]'s surface given to the stream to draw its video in ([VideoOut]) while it's there, when [mine] says it's the one shown. */
     private fun showVideo(v: android.view.SurfaceView, mine: () -> Boolean) {
@@ -494,6 +506,7 @@ class PlayPanel(h: Host) : Panel(h) {
             val w = android.webkit.WebView(h.act).apply {
                 setBackgroundColor(Color.TRANSPARENT)
                 settings.javaScriptEnabled = true
+                overlaySizes(settings)
                 isClickable = false
                 isFocusable = false
                 loadUrl(u)
