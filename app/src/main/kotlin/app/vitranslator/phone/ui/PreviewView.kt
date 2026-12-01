@@ -101,10 +101,26 @@ class PreviewView(private val k: Kit, private val cfg: Cfg) : View(k.ctx) {
         else setMeasuredDimension(w, w * 9 / 16)
     }
 
+    /** a video surface under this view ([app.vitranslator.phone.ps.VideoOut]): see-through while the stream draws there */
+    var overVideo = false
+
+    /** told when the video under this view starts or stops showing */
+    var videoChanged: ((Boolean) -> Unit)? = null
+    private var lastVideo = false
+
     override fun onDraw(c: Canvas) {
-        c.drawColor(k.stage)
         frame.set(0f, 0f, width.toFloat(), height.toFloat())
-        picture?.let { c.drawBitmap(it, null, frame, fill) }
+        val video = overVideo && app.vitranslator.phone.ps.VideoOut.drawing
+        if (video != lastVideo) {
+            lastVideo = video
+            videoChanged?.let { f -> post { f(video) } }
+        }
+        if (!video) {
+            c.drawColor(k.stage)
+            picture?.let { c.drawBitmap(it, null, frame, fill) }
+        }
+        // (looked at again soon: the video starts or stops without a new picture to redraw this)
+        if (overVideo) postInvalidateDelayed(VIDEO_CHECK_MS)
         val areas = cfg.areas()
         val style = cfg.style()
         val edit = !cfg.locked()
@@ -337,6 +353,9 @@ class PreviewView(private val k: Kit, private val cfg: Cfg) : View(k.ctx) {
     companion object {
         /** the translation regions' blue, to tell them apart from the yellow read areas */
         const val BLUE = 0xff5db6e5.toInt()
+
+        /** how often a preview over a video surface looks whether the video started or stopped */
+        const val VIDEO_CHECK_MS = 400L
 
         /**
          * Where the translation is drawn for an area (the desktop's common.js rectFor, the same

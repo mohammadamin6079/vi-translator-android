@@ -149,7 +149,8 @@ class Reader(private val core: Core) {
                 val rgba = snap.rgba()
                 last = Triple(rgba, snap.width, snap.height)
                 levels = snap.levels()
-                if (!livePreview) preview?.let { show -> if (opts.threaded) previewLater(rgba, snap.width, snap.height, show) else small(rgba, snap.width, snap.height)?.let { shown++; show(it) } }
+                // (not while the stream draws its video on screen itself: app.vitranslator.phone.ps.VideoOut)
+                if (!livePreview && !app.vitranslator.phone.ps.VideoOut.drawing) preview?.let { show -> if (opts.threaded) previewLater(rgba, snap.width, snap.height, show) else small(rgba, snap.width, snap.height)?.let { shown++; show(it) } }
                 val wait = core.processFrame(rgba, snap.width, snap.height)
                 lastMs = SystemClock.elapsedRealtime() - start
                 // (a hot phone reads less often: see heatFactor; the stream's read rate, when set, is the most)

@@ -17,6 +17,7 @@ import app.vitranslator.phone.Prefs
 import app.vitranslator.phone.R
 import app.vitranslator.phone.core.Line
 import app.vitranslator.phone.ps.Ps5
+import app.vitranslator.phone.ps.VideoOut
 import app.vitranslator.phone.ps.chiaki.Chiaki
 import app.vitranslator.phone.read.Reader
 import app.vitranslator.phone.run.Live
@@ -50,6 +51,9 @@ class PlayPanel(h: Host) : Panel(h) {
         visibility = View.GONE
     }
     private var overlayUrl: String? = null
+
+    /** the stream's video as it plays ([app.vitranslator.phone.ps.VideoOut]), under the preview */
+    private val video = android.view.SurfaceView(h.act)
     private val glance = k.column()
     /** where the translations are shown, each switched on or off at once (the desktop's Play "Show on" card) */
     private val outputs = k.column()
@@ -100,6 +104,8 @@ class PlayPanel(h: Host) : Panel(h) {
             background = k.round(k.stage, 14, k.line)
             clipToOutline = true
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            // (the stream's video, under the preview: drawn there by the stream itself, every frame)
+            addView(video, FrameLayout.LayoutParams(0, 0, Gravity.TOP or Gravity.START))
             addView(preview, FrameLayout.LayoutParams(-1, -2))
             // (sized to the picture, not to the stage: a page stretched to "match parent" in a stage
             // that wraps its content keeps the size it had in landscape)
@@ -111,6 +117,10 @@ class PlayPanel(h: Host) : Panel(h) {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(12) }
         }
         preview.tapped = { id -> preview.selected = id }
+        preview.overVideo = true
+        preview.videoChanged = { stageMessage() }
+        pinOver(video, preview)
+        showVideo(video) { fullDialog == null }
         pinOver(tvPage, preview)
         add(stage)
 
@@ -188,7 +198,7 @@ class PlayPanel(h: Host) : Panel(h) {
                 }.apply { layoutParams = LinearLayout.LayoutParams(-2, -2).apply { topMargin = k.dp(8) } })
                 stageMsg.setBackgroundColor(k.stage)
             }
-            preview.picture == null -> {
+            preview.picture == null && !VideoOut.drawing -> {
                 stageMsg.addView(k.text(T("No picture yet"), k.base + 1f, Color.WHITE, k.bold).apply { gravity = Gravity.CENTER })
                 val detail = Live.detail
                 val msg = when {
@@ -432,6 +442,21 @@ class PlayPanel(h: Host) : Panel(h) {
      * phone ([byTurning]): it follows the phone, and closes when it's upright again.
      */
     /** Keeps [page] (in the same FrameLayout as [picture]) exactly over the picture: its size and place. */
+    /** [v]'s surface given to the stream to draw its video in ([VideoOut]) while it's there, when [mine] says it's the one shown. */
+    private fun showVideo(v: android.view.SurfaceView, mine: () -> Boolean) {
+        v.holder.addCallback(object : android.view.SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                if (mine()) VideoOut.set(holder.surface)
+            }
+
+            override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {}
+
+            override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                VideoOut.clear(holder.surface)
+            }
+        })
+    }
+
     private fun pinOver(page: View, picture: View) {
         picture.addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ ->
             val lp = page.layoutParams as FrameLayout.LayoutParams
@@ -459,7 +484,11 @@ class PlayPanel(h: Host) : Panel(h) {
             rtl = preview.rtl
             // (without the core's page, the picture draws the lines itself)
             drawText = url == null
+            overVideo = true
         }
+        // (the stream's video full screen, under the picture: see the Play tab's)
+        val bigVideo = android.view.SurfaceView(h.act)
+        showVideo(bigVideo) { true }
         val page = url?.let { u ->
             @android.annotation.SuppressLint("SetJavaScriptEnabled")
             val w = android.webkit.WebView(h.act).apply {
@@ -477,10 +506,12 @@ class PlayPanel(h: Host) : Panel(h) {
             override fun onInterceptTouchEvent(ev: android.view.MotionEvent?): Boolean = true
         }.apply {
             setBackgroundColor(Color.BLACK)
+            addView(bigVideo, FrameLayout.LayoutParams(0, 0, Gravity.TOP or Gravity.START))
             addView(big, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             page?.let { addView(it, FrameLayout.LayoutParams(0, 0, Gravity.TOP or Gravity.START)) }
             setOnClickListener { d.dismiss() }
         }
+        pinOver(bigVideo, big)
         page?.let { pinOver(it, big) }
         d.setContentView(root)
         val before = h.act.requestedOrientation
@@ -498,6 +529,8 @@ class PlayPanel(h: Host) : Panel(h) {
             fullByTurning = false
             Reader.previewWidth = Reader.PREVIEW_WIDTH
             page?.destroy()
+            // (the video back on the Play tab's preview)
+            video.holder.surface?.takeIf { it.isValid }?.let { VideoOut.set(it) }
             if (!byTurning) h.act.requestedOrientation = before
             big.picture?.let { preview.picture = it }
         }

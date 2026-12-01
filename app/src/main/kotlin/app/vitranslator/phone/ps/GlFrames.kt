@@ -49,6 +49,12 @@ class GlFrames(
     private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var context: EGLContext = EGL14.EGL_NO_CONTEXT
     private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var eglConfig: EGLConfig? = null
+    /** the screen's picture ([VideoOut]): every frame drawn into it too, while there is one */
+    private var window: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var windowFor: Surface? = null
+    /** the config can make window surfaces as well as the off-screen one */
+    private var canShow = false
     private var texture = 0
     private var program = 0
     private var texture2: SurfaceTexture? = null
@@ -91,16 +97,20 @@ class GlFrames(
         check(display != EGL14.EGL_NO_DISPLAY) { "no EGL display" }
         val version = IntArray(2)
         check(EGL14.eglInitialize(display, version, 0, version, 1)) { "eglInitialize" }
-        fun config(renderable: Int): EGLConfig? {
+        fun config(renderable: Int, types: Int): EGLConfig? {
             val attribs = intArrayOf(
                 EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
-                EGL14.EGL_RENDERABLE_TYPE, renderable, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+                EGL14.EGL_RENDERABLE_TYPE, renderable, EGL14.EGL_SURFACE_TYPE, types,
                 EGL14.EGL_NONE,
             )
             val configs = arrayOfNulls<EGLConfig>(1)
             val n = IntArray(1)
             return if (EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, n, 0) && n[0] > 0) configs[0] else null
         }
+        // (off-screen for the copies, and a window for the screen's picture when the GPU offers both)
+        fun config(renderable: Int): EGLConfig? =
+            config(renderable, EGL14.EGL_PBUFFER_BIT or EGL14.EGL_WINDOW_BIT)?.also { canShow = true }
+                ?: config(renderable, EGL14.EGL_PBUFFER_BIT).also { canShow = false }
         var config: EGLConfig? = null
         if (threaded) {
             // (OpenGL ES 3 for the pixel buffer; a phone without it copies as without the option)
@@ -116,6 +126,7 @@ class GlFrames(
             context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
         }
         check(context != EGL14.EGL_NO_CONTEXT) { "eglCreateContext" }
+        eglConfig = config
         // (the picture is drawn into this off-screen surface, the size of the stream)
         eglSurface = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, width, EGL14.EGL_HEIGHT, height, EGL14.EGL_NONE), 0)
         check(eglSurface != EGL14.EGL_NO_SURFACE) { "eglCreatePbufferSurface" }
@@ -145,6 +156,63 @@ class GlFrames(
         st.setOnFrameAvailableListener({ frame() }, handler)
         texture2 = st
         surface = Surface(st)
+        // (the screen's picture going away: let go of it here, on this thread, before it's gone)
+        VideoOut.release = release@{ s ->
+            if (Thread.currentThread() === thread) {
+                if (s === windowFor) dropWindow()
+                return@release
+            }
+            val done = CountDownLatch(1)
+            handler.post {
+                if (s === windowFor) dropWindow()
+                done.countDown()
+            }
+            done.await(500, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    /** The frame just taken drawn on the screen's picture too ([VideoOut]), when there is one. */
+    private fun show() {
+        if (!canShow) return
+        val s = VideoOut.surface
+        if (s !== windowFor) {
+            dropWindow()
+            if (s != null && s.isValid) {
+                window = try {
+                    EGL14.eglCreateWindowSurface(display, eglConfig, s, intArrayOf(EGL14.EGL_NONE), 0)
+                } catch (e: RuntimeException) {
+                    Log.w(TAG, "window surface", e)
+                    EGL14.EGL_NO_SURFACE
+                }
+                windowFor = s
+            }
+        }
+        if (window == EGL14.EGL_NO_SURFACE) {
+            VideoOut.drawing = false
+            return
+        }
+        if (!EGL14.eglMakeCurrent(display, window, window, context)) {
+            dropWindow()
+            EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)
+            return
+        }
+        val size = IntArray(2)
+        EGL14.eglQuerySurface(display, window, EGL14.EGL_WIDTH, size, 0)
+        EGL14.eglQuerySurface(display, window, EGL14.EGL_HEIGHT, size, 1)
+        draw(size[0], size[1], flip = false)
+        val ok = EGL14.eglSwapBuffers(display, window)
+        EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)
+        if (ok) VideoOut.drawing = true else dropWindow()
+    }
+
+    private fun dropWindow() {
+        if (window != EGL14.EGL_NO_SURFACE) {
+            EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context)
+            EGL14.eglDestroySurface(display, window)
+        }
+        window = EGL14.EGL_NO_SURFACE
+        windowFor = null
+        VideoOut.drawing = false
     }
 
     /** A new frame from the decoder (GL thread): taken at once, drawn and copied only if asked. */
@@ -157,6 +225,12 @@ class GlFrames(
             return
         }
         st.getTransformMatrix(matrix)
+        try {
+            show()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "show", e)
+            dropWindow()
+        }
         // (a copy under way, threaded: taken if the GPU is done with it)
         if (pending != null) finishCopy(false)
         onFrame(object : Frame {
@@ -176,9 +250,10 @@ class GlFrames(
     }
 
     /** The current frame drawn into the off-screen picture (RGBA, upside down: see VERTEX). */
-    private fun draw() {
-        GLES20.glViewport(0, 0, width, height)
+    private fun draw(w: Int = width, h: Int = height, flip: Boolean = true) {
+        GLES20.glViewport(0, 0, w, h)
         GLES20.glUseProgram(program)
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "flip"), if (flip) -1f else 1f)
         val pos = GLES20.glGetAttribLocation(program, "pos")
         GLES20.glEnableVertexAttribArray(pos)
         GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
@@ -267,6 +342,7 @@ class GlFrames(
             fence = 0L
             if (pbo != 0) GLES30.glDeleteBuffers(1, intArrayOf(pbo), 0)
             pbo = 0
+            if (display != EGL14.EGL_NO_DISPLAY) dropWindow()
             surface?.release()
             surface = null
             texture2?.release()
@@ -279,6 +355,8 @@ class GlFrames(
             }
             display = EGL14.EGL_NO_DISPLAY
         }
+        VideoOut.release = null
+        VideoOut.drawing = false
         thread.quitSafely()
     }
 
@@ -312,13 +390,15 @@ class GlFrames(
         private const val COPY_CHECK_MS = 8L
         private const val WAIT_NS = 2_000_000L
 
-        // (drawn upside down: glReadPixels gives the bottom row first, so the copy comes out top row first)
+        // (drawn upside down for the copies, flip -1: glReadPixels gives the bottom row first, so the copy
+        // comes out top row first; the right way up on the screen, flip 1)
         private const val VERTEX = """
             attribute vec2 pos;
             uniform mat4 tex;
+            uniform float flip;
             varying vec2 uv;
             void main() {
-                gl_Position = vec4(pos.x, -pos.y, 0.0, 1.0);
+                gl_Position = vec4(pos.x, pos.y * flip, 0.0, 1.0);
                 uv = (tex * vec4((pos + 1.0) * 0.5, 0.0, 1.0)).xy;
             }
         """
