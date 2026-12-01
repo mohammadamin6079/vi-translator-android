@@ -143,7 +143,7 @@ class SourcePanel(h: Host) : Panel(h) {
         add(k.section(T("Capture card")))
         add(k.muted("1. " + T("Plug the console's HDMI into the card's HDMI in, and the card's HDMI out into the TV (if it has one).")))
         add(k.muted("2. " + T("Plug the card's USB into the phone (USB-C, or with a USB-C adapter or hub).")))
-        add(k.muted("3. " + T("Press Start translating in Play.")))
+        add(k.muted("3. " + T("Press Start translating on Home.")))
         val st = app.vitranslator.phone.card.UsbCards.check(h.act)
         // (a card seen over USB the app may use is read with its own USB video driver)
         val found = st.kind == app.vitranslator.phone.card.UsbCards.Kind.CAMERA || st.kind == app.vitranslator.phone.card.UsbCards.Kind.USB_NOT_CAMERA

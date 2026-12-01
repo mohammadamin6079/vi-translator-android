@@ -24,7 +24,7 @@ object CardText {
         UsbCards.Kind.USB_NEEDS_PERMISSION, UsbCards.Kind.USB_NOT_CAMERA ->
             if (driver == CardStream.DRIVER_CAMERA) T("the phone sees {name} over USB, but Android doesn't offer it to apps as a camera: choose Automatic or the app's USB driver in Setup › Source", "name" to s.name)
             else T("the phone sees {name} over USB, but the app's USB video driver could not read it", "name" to s.name)
-        UsbCards.Kind.USB_OTHER -> T("the USB device plugged in isn't a video device (see Setup › Source)")
+        UsbCards.Kind.USB_OTHER -> T("the USB device plugged in isn't a video device (see Source)")
         UsbCards.Kind.NOTHING, UsbCards.Kind.NO_HOST -> T("no capture card found: is it plugged in?")
     }
 }

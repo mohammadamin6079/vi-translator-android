@@ -171,7 +171,7 @@ class CardStream(private val ctx: Context, private val reader: Reader, private v
     /** No frame since the camera was opened: the card sends nothing that way. */
     private fun checkFirstFrame(c: CameraDevice) {
         if (stopped || camera !== c || frames > 0) return
-        cameraFailed(T("the capture card opened as a camera but sent no picture: is the console on, and its HDMI plugged into the card's HDMI in? (Or choose the app's USB driver in Setup › Source.)"))
+        cameraFailed(T("the capture card opened as a camera but sent no picture: is the console on, and its HDMI plugged into the card's HDMI in? (Or choose the app's USB driver in Source.)"))
     }
 
     @SuppressLint("MissingPermission") // (asked for before translating starts: MainActivity)
