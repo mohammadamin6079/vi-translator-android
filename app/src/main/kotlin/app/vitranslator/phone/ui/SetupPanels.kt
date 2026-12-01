@@ -260,34 +260,116 @@ class ShowPanel(h: Host) : Panel(h) {
 
     override fun refresh() {
         view.removeAllViews()
-        // (the desktop's "Overlays on this PC": here, the translations drawn over the picture in this app)
-        add(k.h3(T("Overlays on this phone")))
-        add(k.check(T("Show the overlays on this phone"), cfg.bool("device_overlays", true)) { cfg.put("device_overlays", it, now = true) })
-        add(k.h3(T("Show on a TV")))
-        add(k.muted(T("The translations over the game on a Google TV, Android TV, LG or Samsung TV, with the VI Translator app. Open the app on the TV, then connect it here with the code it shows.")))
-        add(k.button(T("Connect a TV"), primary = true, icon = R.drawable.ic_tv) { findTvs() }.apply { layoutParams = lp(12) })
+        add(k.pageTitle(T("Show on"), T("Where you want to see the translations")))
+
+        // ---- a TV: the main way, as a card of its own with a small TV drawn in it
+        val tvCard = k.box(18,
+            k.row(
+                k.grow(k.column(
+                    k.text(T("Show on a TV"), k.base + 4f, k.text, k.heavy),
+                    k.muted(T("The translations over the game on a Google TV, Android TV, LG or Samsung TV, with the VI Translator app. Open the app on the TV, then connect it here with the code it shows."), small = true).apply { setPadding(0, k.dp(6), 0, 0) },
+                )),
+                tvDrawing(),
+                gap = 14,
+            ).apply { gravity = android.view.Gravity.TOP },
+            k.button(T("Connect a TV"), primary = true, icon = R.drawable.ic_tv) { findTvs() }.apply {
+                background = k.sunset(999)
+                minHeight = k.dp(54)
+                layoutParams = lp(16)
+            },
+            k.text("Google TV · Android TV · LG · Samsung", k.base - 2f, k.muted).apply {
+                gravity = android.view.Gravity.CENTER
+                textDirection = View.TEXT_DIRECTION_LTR
+                setPadding(0, k.dp(8), 0, 0)
+            },
+        ).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf((k.pink and 0x00ffffff) or 0x2e000000, k.panel, (k.orange and 0x00ffffff) or 0x14000000),
+            ).apply {
+                cornerRadius = k.dp(24).toFloat()
+                setStroke(k.dp(1), (k.pink and 0x00ffffff) or 0x55000000)
+            }
+        }
+        add(tvCard)
+        (tvFound.parent as? android.view.ViewGroup)?.removeView(tvFound)
         add(tvFound)
         add(k.link(T("Type the TV's address")) { typeAddress() })
+        (tvConnected.parent as? android.view.ViewGroup)?.removeView(tvConnected)
         add(tvConnected)
         listTvs()
 
-        add(k.h3(T("Live translations on other devices")))
+        // ---- this phone (the desktop's "Overlays on this PC": the translations drawn over the picture in this app)
+        add(k.section(T("Overlays on this phone")))
+        add(k.box(16, k.row(k.iconChip(R.drawable.ic_phone, k.accentUi, 44, 22),
+            k.grow(k.check(T("Show the overlays on this phone"), cfg.bool("device_overlays", true)) { cfg.put("device_overlays", it, now = true) }), gap = 14)).apply {
+            setPadding(k.dp(16), k.dp(6), k.dp(16), k.dp(6))
+        })
+
+        // ---- other devices: the home-network page
+        add(k.section(T("Other devices")))
+        val lan = k.box(16)
         Schema.item("sharing", "lan_page")?.let { i ->
-            add(k.item(i, { cfg.value(it) }) { key, on ->
+            val sw = k.item(i, { cfg.value(it) }) { key, on ->
                 cfg.put(key, on)
                 updateLan()
-            })
+            }
+            lan.addView(k.row(k.iconChip(R.drawable.ic_wifi, k.accentUi, 44, 22), k.grow(sw), gap = 14).apply { gravity = android.view.Gravity.TOP })
         }
-        add(lanInfo.apply { layoutParams = lp(4) })
+        (lanInfo.parent as? android.view.ViewGroup)?.removeView(lanInfo)
         (qr.parent as? android.view.ViewGroup)?.removeView(qr)
-        add(qr)
-        Schema.item("sharing", "lan_control")?.let { i -> add(k.item(i, { cfg.value(it) }) { key, on -> cfg.put(key, on) }) }
+        (copy.parent as? android.view.ViewGroup)?.removeView(copy)
+        lan.addView(k.row(k.grow(lanInfo), copy, gap = 10).apply { layoutParams = lp(8) })
+        lan.addView(qr)
+        Schema.item("sharing", "lan_control")?.let { i -> lan.addView(k.item(i, { cfg.value(it) }) { key, on -> cfg.put(key, on) }) }
+        add(lan)
         updateLan()
 
-        add(k.h3(T("Preview")))
+        // ---- the preview's options
+        add(k.section(T("Preview")))
+        val before = view.childCount
         // (the corner can be chosen while the badge is on)
         configItems("preview") { if (it == "fps_badge") refresh() }
+        val kids = (before until view.childCount).map { view.getChildAt(it) }
+        kids.forEach { view.removeView(it) }
+        add(k.box(16).apply {
+            setPadding(k.dp(16), k.dp(4), k.dp(16), k.dp(12))
+            kids.forEach { addView(it) }
+        })
     }
+
+    /** A small TV with a sunset on it and a subtitle line: what showing on a TV gives. */
+    private fun tvDrawing(): View {
+        val screen = android.widget.FrameLayout(h.act).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xff3a1a5c.toInt(), 0xffc2407a.toInt(), 0xffff8a3d.toInt()),
+            ).apply {
+                cornerRadius = k.dp(10).toFloat()
+                setStroke(k.dp(2), 0xff8a7fa0.toInt())
+            }
+            clipToOutline = true
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            addView(View(h.act).apply { background = k.round(0xffffd98a.toInt(), 999) }, android.widget.FrameLayout.LayoutParams(k.dp(28), k.dp(28), android.view.Gravity.CENTER).apply { topMargin = k.dp(8) })
+            addView(View(h.act).apply { setBackgroundColor(0xff120c1c.toInt()) }, android.widget.FrameLayout.LayoutParams(-1, k.dp(18), android.view.Gravity.BOTTOM))
+            addView(View(h.act).apply { background = k.round(Color.WHITE, 2) }, android.widget.FrameLayout.LayoutParams(k.dp(54), k.dp(3), android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL).apply { bottomMargin = k.dp(8) })
+        }
+        val stand = View(h.act).apply { background = k.round(0xff8a7fa0.toInt(), 999) }
+        return k.column().apply {
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            addView(screen, LinearLayout.LayoutParams(k.dp(110), k.dp(70)))
+            addView(stand, LinearLayout.LayoutParams(k.dp(34), k.dp(4)).apply { topMargin = k.dp(6) })
+        }
+    }
+
+    /** copies the home-network page's address */
+    private val copy = k.iconButton(R.drawable.ic_copy, T("Copy the link")) {
+        val url = lanUrl ?: return@iconButton
+        val cm = h.act.getSystemService(android.content.ClipboardManager::class.java)
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("VI Translator", url))
+        android.widget.Toast.makeText(h.act, T("Copied."), android.widget.Toast.LENGTH_SHORT).show()
+    }.apply { visibility = View.GONE }
+    private var lanUrl: String? = null
 
     private fun lp(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(top) }
 
@@ -301,6 +383,7 @@ class ShowPanel(h: Host) : Panel(h) {
         if (!cfg.bool("lan_page")) {
             lanInfo.text = T("Off. Turn it on to read the live translations on another device on your home network.")
             qr.visibility = View.GONE
+            copy.visibility = View.GONE
             return
         }
         // (the setting is saved first; the page starts with it)
@@ -320,6 +403,8 @@ class ShowPanel(h: Host) : Panel(h) {
                     error.isNotEmpty() -> T("The page couldn't start ({error}). Another program may be using this port.", "error" to error)
                     else -> T("Starting…")
                 }
+                lanUrl = url.ifEmpty { null }
+                copy.visibility = if (url.isNotEmpty()) View.VISIBLE else View.GONE
                 val svg = info?.takeUnless { it.isNull("qr") }?.optString("qr").orEmpty()
                 qr.visibility = if (url.isNotEmpty() && svg.contains("<svg")) View.VISIBLE else View.GONE
                 if (qr.visibility == View.VISIBLE) {
@@ -341,10 +426,13 @@ class ShowPanel(h: Host) : Panel(h) {
             h.ui {
                 tvConnected.removeAllViews()
                 if (tvs.isEmpty()) return@ui
-                tvConnected.addView(k.label(T("Connected TVs")).apply { setPadding(0, k.dp(14), 0, k.dp(4)) })
-                for (tv in tvs) {
-                    tvConnected.addView(k.row(
-                        k.icon(R.drawable.ic_tv, if (tv.online == false) k.muted else k.accentUi, 20),
+                tvConnected.addView(k.section(T("Connected TVs")))
+                val list = k.box(12).apply { setPadding(k.dp(14), k.dp(4), k.dp(8), k.dp(4)) }
+                tvConnected.addView(list)
+                for ((n, tv) in tvs.withIndex()) {
+                    if (n > 0) list.addView(k.divider())
+                    list.addView(k.row(
+                        k.iconChip(R.drawable.ic_tv, if (tv.online == true) k.ok else k.muted, 44, 22),
                         k.grow(k.column(
                             k.text(tv.name + if (tv.address.isEmpty()) "" else " · ${tv.address}", k.base, k.text, k.bold),
                             k.muted(when (tv.online) {
@@ -360,9 +448,7 @@ class ShowPanel(h: Host) : Panel(h) {
                         k.link(T("Remove")) { forget(tv) },
                         gap = 10,
                     ).apply {
-                        background = k.round(k.panel, 12, k.line)
-                        setPadding(k.dp(12), k.dp(6), k.dp(8), k.dp(6))
-                        layoutParams = lp(8)
+                        setPadding(0, k.dp(10), 0, k.dp(10))
                     })
                 }
             }
