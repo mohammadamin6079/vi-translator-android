@@ -60,6 +60,11 @@ class RustCore(context: Context, recognizer: Recognizer) : Core {
         },
     )
 
+    init {
+        // the free local translator ("local"): Google's on-device translation
+        app.vitranslator.core.setDeviceTranslator(app.vitranslator.phone.run.MlTranslate.device)
+    }
+
     override val name: String = "vi-translator-core ${coreVersion()}"
 
     override fun games(): List<Game> = engine.games().map { Game(it.id, it.name) }
