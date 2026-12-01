@@ -899,6 +899,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_vi_translator_ffi_checksum_method_engine_read_areas(
     ): Int
+    external fun uniffi_vi_translator_ffi_checksum_method_engine_read_pages_folder(
+    ): Int
     external fun uniffi_vi_translator_ffi_checksum_method_engine_recent_lines(
     ): Int
     external fun uniffi_vi_translator_ffi_checksum_method_engine_remove_tv(
@@ -1058,6 +1060,8 @@ internal object UniffiLib {
     external fun uniffi_vi_translator_ffi_fn_method_engine_process_frame(`ptr`: Long,`rgba`: RustBuffer.ByValue,`width`: Int,`height`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_vi_translator_ffi_fn_method_engine_read_areas(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_vi_translator_ffi_fn_method_engine_read_pages_folder(`ptr`: Long,`dir`: RustBuffer.ByValue,`paddle`: Byte,`fresh`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_vi_translator_ffi_fn_method_engine_recent_lines(`ptr`: Long,`max`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1524,6 +1528,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vi_translator_ffi_checksum_method_engine_read_areas() and 0xFFFF) != 51388) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_vi_translator_ffi_checksum_method_engine_read_pages_folder() and 0xFFFF) != 38611) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_vi_translator_ffi_checksum_method_engine_recent_lines() and 0xFFFF) != 18738) {
@@ -2647,6 +2654,14 @@ public interface EngineInterface {
     fun `readAreas`(): List<ReadArea>
     
     /**
+     * Debug builds: what the game's pages script reads on every saved frame (PNG or JPEG) in `dir`, a
+     * line a page (as the desktop's `--read-pages`), with the phone's reader for the pages' text, or
+     * with PaddleOCR when `paddle` (and this build has it, and it's ready: else said so); `fresh`: each
+     * frame read by a script just loaded (see `pagescript::read_folder`). Slow: call it off the UI thread.
+     */
+    fun `readPagesFolder`(`dir`: kotlin.String, `paddle`: kotlin.Boolean, `fresh`: kotlin.Boolean): kotlin.String
+    
+    /**
      * The lines shown lately, newest last (at most `max`; the engine keeps 200).
      */
     fun `recentLines`(`max`: kotlin.UInt): List<RecentLine>
@@ -3183,6 +3198,28 @@ open class Engine: Disposable, AutoCloseable, EngineInterface
     UniffiLib.uniffi_vi_translator_ffi_fn_method_engine_read_areas(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Debug builds: what the game's pages script reads on every saved frame (PNG or JPEG) in `dir`, a
+     * line a page (as the desktop's `--read-pages`), with the phone's reader for the pages' text, or
+     * with PaddleOCR when `paddle` (and this build has it, and it's ready: else said so); `fresh`: each
+     * frame read by a script just loaded (see `pagescript::read_folder`). Slow: call it off the UI thread.
+     */override fun `readPagesFolder`(`dir`: kotlin.String, `paddle`: kotlin.Boolean, `fresh`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_vi_translator_ffi_fn_method_engine_read_pages_folder(
+        it,
+        
+        FfiConverterString.lower(`dir`),
+        FfiConverterBoolean.lower(`paddle`),
+        FfiConverterBoolean.lower(`fresh`),_status)
 }
     }
     )

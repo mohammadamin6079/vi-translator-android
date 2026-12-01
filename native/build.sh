@@ -44,6 +44,9 @@ if [ -n "${VIT_CORE_DIR:-}" ]; then
   for ABI in $ABIS; do ARGS+=(-t "$ABI"); done
   # (its own target folder: the core's checkout may also be built for the desktop)
   export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$NATIVE/build/core-target}"
+  # (64-bit: the core reads the game's pages with PaddleOCR on ONNX Runtime, whose C++ library is
+  # linked in: the app ships no libc++_shared.so)
+  export ORT_CXX_STDLIB=c++_static
   (cd "$VIT_CORE_DIR" && cargo ndk "${ARGS[@]}" -o "$NATIVE/out/jniLibs" build -p vi-translator-ffi --release)
   cp "$VIT_CORE_DIR/bindings/kotlin/app/vitranslator/core/vi_translator_ffi.kt"      "$NATIVE/../app/src/main/kotlin/app/vitranslator/core/vi_translator_ffi.kt"
 fi
