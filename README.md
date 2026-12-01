@@ -85,9 +85,16 @@ match the library (CI checks the committed copy is the same). Without the core's
 uses a stand-in (`core/StubCore.kt`): the real TV connection and TV page, but no translation (lines
 are marked with the language).
 
-The phone build has no offline translator: lines the translation memory knows (reviewed
-translations, downloaded from vitranslator.app) are translated for free; for the others the user
-picks a translation service (DeepL, Google, Claude, OpenAI) with their own key.
+Lines the translation memory knows (reviewed translations, downloaded from vitranslator.app) are
+translated first, for free. For the others, the default service is the free local translator
+("Local (offline)"): the core has no offline model in the phone build, so it calls the app's
+`DeviceTranslator`, Google's on-device translation (ML Kit, `run/MlTranslate.kt`). Each language's
+model (about 30 MB) downloads on first use or from Translator › Service, then it works offline.
+"Translation memory only" asks nobody; DeepL, Azure, Google, LibreTranslate, Claude and OpenAI
+take the user's own key.
+
+Debug builds, on an emulator: `--es demo_text "…"` feeds the core a drawn subtitle (read with ML Kit,
+translated with the service chosen); `--es bench_translate ar` times ML Kit on `files/bench.json`.
 
 ### Testing on emulators
 

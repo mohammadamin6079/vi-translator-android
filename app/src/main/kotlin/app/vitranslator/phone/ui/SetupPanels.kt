@@ -684,7 +684,13 @@ class TranslatorPanel(h: Host) : Panel(h) {
         engines.firstOrNull { it.optString("id") == engine }?.let { e ->
             add(k.muted(T(e.optString("about")), small = true).apply { setPadding(k.dp(4), k.dp(12), k.dp(4), 0) })
         }
-        add(k.muted(T("The phone app has no free offline model: lines the translation memory knows (reviewed translations from vitranslator.app) are free; for the others choose DeepL, Azure, Google, LibreTranslate, Claude or ChatGPT."), small = true).apply { setPadding(k.dp(4), k.dp(8), k.dp(4), 0) })
+        // the free local translator: its language on this phone, or on its way, or why not
+        if (engine == "local") {
+            (localBox.parent as? android.view.ViewGroup)?.removeView(localBox)
+            add(localBox.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(12) } })
+            localState = null
+            showLocal()
+        }
         // the service's key (and server or region): the core's settings schema
         val keys = k.column()
         val before = view.childCount
@@ -699,6 +705,48 @@ class TranslatorPanel(h: Host) : Panel(h) {
                 setPadding(k.dp(16), k.dp(4), k.dp(16), k.dp(14))
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(16) }
             })
+        }
+    }
+
+    /** the free local translator's language: on this phone, downloading, or a button to download it */
+    private val localBox = k.column()
+    private var localState: Any? = null
+
+    private fun showLocal() {
+        val code = cfg.str("target_lang", "ar")
+        val name = App.core.languages().firstOrNull { it.code == code }?.name ?: code
+        h.io {
+            val st = app.vitranslator.phone.run.MlTranslate.state(code)
+            val why = app.vitranslator.phone.run.MlTranslate.failure(code)
+            h.ui {
+                val key = Triple(code, st, why)
+                if (key == localState) return@ui
+                localState = key
+                localBox.removeAllViews()
+                val download = { k.button(T("Download {lang}", "lang" to name), primary = true) {
+                    app.vitranslator.phone.run.MlTranslate.startDownload(code) { h.ui { showLocal() } }
+                    showLocal()
+                }.apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(10) } } }
+                when (st) {
+                    app.vitranslator.phone.run.MlTranslate.State.UNSUPPORTED -> localBox.addView(k.callout(T("The free local translator has no {lang}: choose another translation service.", "lang" to name), k.warn))
+                    app.vitranslator.phone.run.MlTranslate.State.READY -> localBox.addView(k.row(k.icon(R.drawable.ic_check, k.ok, 20),
+                        k.grow(k.text(T("{lang} is on this phone: it translates offline.", "lang" to name), k.base - 0.5f, k.ok, k.bold)), gap = 10).apply {
+                        background = k.round((k.ok and 0x00ffffff) or 0x1a000000, 14)
+                        setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12))
+                    })
+                    app.vitranslator.phone.run.MlTranslate.State.DOWNLOADING -> localBox.addView(k.row(
+                        android.widget.ProgressBar(h.act).apply { layoutParams = LinearLayout.LayoutParams(k.dp(22), k.dp(22)) },
+                        k.grow(k.text(T("Downloading {lang} for the free local translator…", "lang" to name), k.base - 0.5f, k.text, k.bold)), gap = 12).apply {
+                        background = k.round(k.panel2, 14)
+                        setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12))
+                    })
+                    app.vitranslator.phone.run.MlTranslate.State.FAILED -> {
+                        localBox.addView(k.callout(T("{lang} couldn't be downloaded: {e}", "lang" to name, "e" to (why ?: "")), k.err))
+                        localBox.addView(download())
+                    }
+                    app.vitranslator.phone.run.MlTranslate.State.MISSING -> localBox.addView(download())
+                }
+            }
         }
     }
 
@@ -717,6 +765,8 @@ class TranslatorPanel(h: Host) : Panel(h) {
             isClickable = true
             setOnClickListener {
                 cfg.put("engine", id)
+                // (the free local translator: its language downloads now, the first time it's chosen)
+                if (id == "local") app.vitranslator.phone.run.MlTranslate.startDownload(cfg.str("target_lang", "ar")) { h.ui { if (part == "service") showLocal() } }
                 refresh()
             }
         }
@@ -815,6 +865,8 @@ class TranslatorPanel(h: Host) : Panel(h) {
     private var ticks = 0
 
     override fun tick() {
+        // (the local translator's language: downloading, then ready)
+        if (part == "service" && cfg.str("engine", "local") == "local" && localBox.parent != null) showLocal()
         if (part != "memory" || ticks++ % 2 != 0) return
         h.io {
             val m = try {
