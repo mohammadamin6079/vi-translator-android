@@ -101,7 +101,9 @@ class PlayPanel(h: Host) : Panel(h) {
             clipToOutline = true
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
             addView(preview, FrameLayout.LayoutParams(-1, -2))
-            addView(tvPage, FrameLayout.LayoutParams(-1, -1))
+            // (sized to the picture, not to the stage: a page stretched to "match parent" in a stage
+            // that wraps its content keeps the size it had in landscape)
+            addView(tvPage, FrameLayout.LayoutParams(0, 0, Gravity.TOP or Gravity.START))
             addView(stageMsg, FrameLayout.LayoutParams(-1, -1))
             addView(stats, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
             addView(streamLine, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(0, 0, k.dp(100), 0) })
@@ -109,6 +111,7 @@ class PlayPanel(h: Host) : Panel(h) {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(12) }
         }
         preview.tapped = { id -> preview.selected = id }
+        pinOver(tvPage, preview)
         add(stage)
 
         // ---- at a glance
@@ -428,13 +431,28 @@ class PlayPanel(h: Host) : Panel(h) {
      * takes them at half size); the Play tab's own preview waits meanwhile. Opened by turning the
      * phone ([byTurning]): it follows the phone, and closes when it's upright again.
      */
+    /** Keeps [page] (in the same FrameLayout as [picture]) exactly over the picture: its size and place. */
+    private fun pinOver(page: View, picture: View) {
+        picture.addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ ->
+            val lp = page.layoutParams as FrameLayout.LayoutParams
+            if (lp.width != r - l || lp.height != b - t || lp.leftMargin != v.left || lp.topMargin != v.top) {
+                lp.width = r - l
+                lp.height = b - t
+                lp.leftMargin = v.left
+                lp.topMargin = v.top
+                page.post { page.layoutParams = lp }
+            }
+        }
+    }
+
     private fun fullScreen(byTurning: Boolean = false) {
         if (fullDialog != null) return
         val d = Dialog(h.act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         d.requestWindowFeature(Window.FEATURE_NO_TITLE)
         // As on the desktop: the translations over the picture are the core's own drawing (its TV page:
         // game pages, menus, the map and the buttons as well as the lines), the same size as the picture.
-        val url = overlayUrl
+        // (asked here too: the Play tab's copy comes later, from its first refresh)
+        val url = overlayUrl ?: App.core.localViewerUrl()
         val big = PreviewView(k, cfg).apply {
             picture = preview.picture
             shown = preview.shown
@@ -453,19 +471,18 @@ class PlayPanel(h: Host) : Panel(h) {
             }
             w
         }
-        // (the picture and its page together, the page exactly over the picture; a tap anywhere closes)
-        val stage = object : FrameLayout(h.act) {
+        // (the page exactly over the picture: given the picture's size and place each time it's laid out;
+        // a tap anywhere closes)
+        val root = object : FrameLayout(h.act) {
             override fun onInterceptTouchEvent(ev: android.view.MotionEvent?): Boolean = true
         }.apply {
-            addView(big, FrameLayout.LayoutParams(-2, -2))
-            page?.let { addView(it, FrameLayout.LayoutParams(-1, -1)) }
+            setBackgroundColor(Color.BLACK)
+            addView(big, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            page?.let { addView(it, FrameLayout.LayoutParams(0, 0, Gravity.TOP or Gravity.START)) }
             setOnClickListener { d.dismiss() }
         }
-        d.setContentView(FrameLayout(h.act).apply {
-            setBackgroundColor(Color.BLACK)
-            addView(stage, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-            setOnClickListener { d.dismiss() }
-        })
+        page?.let { pinOver(it, big) }
+        d.setContentView(root)
         val before = h.act.requestedOrientation
         if (!byTurning) h.act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         d.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
