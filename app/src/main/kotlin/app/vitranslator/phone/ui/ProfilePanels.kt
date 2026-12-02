@@ -89,8 +89,9 @@ class ProfilePanel(h: Host) : Panel(h) {
             if (builtin) T("Built-in profiles get updates for the game automatically. A copy keeps your changes and stays yours.")
             else T("Your changes to read areas, text style and game pages are saved in this profile."), small = true,
         ).apply { setPadding(0, k.dp(10), 0, 0) })
-        // how translations look (built-in profiles: a profile of your own places each area's translation itself)
-        if (builtin) {
+        // how translations look (every profile, your own too: a copy kept the look it was copied with, and had nowhere
+        // to change it)
+        run {
             add(k.h3(T("How translations look")))
             val cover = cfg.coverLook()
             for ((on, label) in listOf(false to T("Above the game's text"), true to T("Over the game's text, on a black box that hides it"))) {
@@ -252,20 +253,18 @@ class AreasPanel(h: Host) : Panel(h) {
         }))
         // (the player's own, even with a built-in profile: not one of the area's controls)
         readerField(k, cfg, listOf("area:$id"))?.let { card.addView(it) }
-        c(k.check(T("Match the game's text size"), a.optBoolean("match_size", true)) {
-            a.put("match_size", it)
-            changed()
-            drawList()
-        })
         c(k.check(T("Only text centred in the picture (subtitles)"), a.optBoolean("centered_only")) {
             a.put("centered_only", it)
             changed()
         })
-        c(k.field(if (a.optBoolean("match_size", true)) T("Fine-tune") else T("Text size"),
+        val sizeField = k.field(if (a.optBoolean("match_size", true)) T("Fine-tune") else T("Text size"),
             k.slider(0.5f, 2f, 0.05f, a.optDouble("font_scale", 1.0).toFloat(), { "${Math.round(it * 100)}%" }) {
                 a.put("font_scale", Math.round(it * 100) / 100.0)
                 changed()
-            }))
+            })
+        c(sizeField)
+        // (the slider's name: the game's size fine-tuned while matching it, the text's own size otherwise)
+        val sizeLabel = { (sizeField.getChildAt(0) as? android.widget.TextView)?.text = if (a.optBoolean("match_size", true)) T("Fine-tune") else T("Text size") }
         // its text style (the profile's until changed here)
         val open = id in styleOpen
         val styleHead = k.row(k.icon(R.drawable.ic_chevron, k.muted, 14).apply { rotation = if (open) 90f else 0f }, k.text(T("Text style"), k.base - 0.5f, k.text, k.bold), gap = 6).apply {
@@ -276,7 +275,7 @@ class AreasPanel(h: Host) : Panel(h) {
             }
         }
         card.addView(styleHead)
-        if (open) styleForm(a, card, ctl)
+        if (open) styleForm(a, card, ctl, sizeLabel)
 
         card.addView(k.label(T("Read area")).apply { setPadding(0, k.dp(14), 0, 0) })
         c(posGrid(a, listOf("x", "y", "w", "h")))
@@ -348,7 +347,7 @@ class AreasPanel(h: Host) : Panel(h) {
     }
 
     /** The desktop's STYLE_FIELDS for one area (the core's settings schema): its own style from its first change on. */
-    private fun styleForm(a: JSONObject, card: LinearLayout, ctl: ArrayList<View>) {
+    private fun styleForm(a: JSONObject, card: LinearLayout, ctl: ArrayList<View>, sizeLabel: () -> Unit) {
         val s = Cfg.styleOf(a, cfg.style())
         fun set(key: String, v: Any) {
             if (!a.has("style") || a.isNull("style")) a.put("style", Cfg.clone(cfg.style()))
@@ -357,7 +356,28 @@ class AreasPanel(h: Host) : Panel(h) {
             preview.invalidate()
         }
         fun c(v: View) = v.also { ctl.add(it); card.addView(it) }
-        for (i in Schema.items("style")) c(k.item(i, { if (s.has(it) && !s.isNull(it)) s.opt(it) else null }) { key, v -> set(key, v) })
+        // "Match the game's text size" just above the text size; a size picked there unticks it (the size picked is the
+        // one used from then on)
+        var match: SwitchRow? = null
+        for (i in Schema.items("style")) {
+            if (i.optString("key") == "font_size") {
+                match = k.check(T("Match the game's text size"), a.optBoolean("match_size", true)) {
+                    a.put("match_size", it)
+                    cfg.touched("areas")
+                    preview.invalidate()
+                    sizeLabel()
+                }
+                c(match)
+            }
+            c(k.item(i, { if (s.has(it) && !s.isNull(it)) s.opt(it) else null }) { key, v ->
+                if (key == "font_size" && a.optBoolean("match_size", true)) {
+                    a.put("match_size", false)
+                    match?.set(false)
+                    sizeLabel()
+                }
+                set(key, v)
+            })
+        }
         if (a.has("style") && !a.isNull("style")) {
             c(k.button(T("Reset to defaults")) {
                 a.put("style", org.json.JSONObject.NULL)
