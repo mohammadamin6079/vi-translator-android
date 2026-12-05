@@ -75,7 +75,15 @@ jobs:
             echo "::error::app/src/main/kotlin/app/vitranslator/core/vi_translator_ffi.kt differs from the core's at native/core.ref: commit the copied file"; exit 1; }
 
       - name: Tests and the debug APK
-        run: ./gradlew --no-daemon testGithubDebugUnitTest assembleDebug lintGithubDebug lintPlayDebug -PrequireNative
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon testGithubDebugUnitTest assembleDebug lintGithubDebug lintPlayDebug -PrequireNative 2>&1 | tee gradle.log || {
+            # GAMALOOP: the errors as annotations (shown without signing in to GitHub)
+            grep -E '^e: |error:|FAILED|What went wrong|Lint found|> ' gradle.log | grep -v '^> Task' | head -40 | while IFS= read -r line; do
+              echo "::error::${line//%/%25}"
+            done
+            exit 1
+          }
 
       - uses: actions/upload-artifact@v4
         with:
