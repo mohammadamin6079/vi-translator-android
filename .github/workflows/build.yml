@@ -85,8 +85,24 @@ jobs:
             exit 1
           }
 
+      # GAMALOOP: besides the APK for every phone, a much smaller one for arm64 phones (almost all of today's)
+      - name: A small APK for arm64 phones
+        run: |
+          cp app/build/outputs/apk/github/debug/app-github-debug.apk gamaloop-all-phones.apk
+          ./gradlew --no-daemon assembleGithubDebug -PrequireNative -PonlyArm64
+          cp app/build/outputs/apk/github/debug/app-github-debug.apk gamaloop-arm64.apk
+          ls -la gamaloop-*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gamaloop-arm64
+          path: gamaloop-arm64.apk
+          compression-level: 0
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@v4
         with:
           name: gamaloop-android-debug
-          path: app/build/outputs/apk/github/debug/app-github-debug.apk
+          path: gamaloop-all-phones.apk
+          compression-level: 0
           if-no-files-found: error

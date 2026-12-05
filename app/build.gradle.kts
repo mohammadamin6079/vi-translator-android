@@ -41,7 +41,9 @@ android {
         ndk {
             // phones (arm64, and armeabi-v7a for those whose system is 32-bit, like some Galaxy A
             // models) and the emulator (x86_64); native/build.sh builds the same ones
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            // GAMALOOP: -PonlyArm64 → a small APK for today's phones (arm64) only
+            if (findProperty("onlyArm64") != null) abiFilters += listOf("arm64-v8a")
+            else abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
     }
 
