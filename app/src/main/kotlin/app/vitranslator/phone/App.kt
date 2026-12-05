@@ -16,6 +16,12 @@ class App : Application() {
         // calls Gamaloop.translator); VI Translator's own ready translations off, so the site's come first
         try {
             core.updateConfig("""{"engine":"local","target_lang":"fa","shared_translations":false}""")
+            // (light, as gamaloop.com, on the first start; the player can switch to dark after)
+            val p = getSharedPreferences("gamaloop", MODE_PRIVATE)
+            if (!p.getBoolean("theme_set", false)) {
+                core.updateConfig("""{"theme":"light"}""")
+                p.edit().putBoolean("theme_set", true).apply()
+            }
         } catch (e: Exception) {
             android.util.Log.w("App", "GAMALOOP settings", e)
         }
