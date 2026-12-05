@@ -64,7 +64,7 @@ class Kit(val ctx: Context, val dark: Boolean) {
     val sunsetFrom = 0xff0634d2.toInt() // gamaloop.com: blue
     val sunsetTo = 0xff3d6bff.toInt()
 
-    // ---- type: the desktop's Tajawal for right-to-left interfaces, the system's sans for the rest
+    // ---- type: Vazirmatn (GAMALOOP; see font()) for right-to-left interfaces, the system's sans for the rest
     private val arabicUi = T.code in listOf("ar", "fa", "ur")
     val regular: Typeface = if (arabicUi) font("Tajawal-Regular.ttf") else Typeface.create("sans-serif", Typeface.NORMAL)
     val bold: Typeface = if (arabicUi) font("Tajawal-Bold.ttf") else Typeface.create("sans-serif", Typeface.BOLD)
@@ -75,6 +75,20 @@ class Kit(val ctx: Context, val dark: Boolean) {
     val touch = 48
 
     fun font(file: String): Typeface = cache.getOrPut(file) {
+        // GAMALOOP: Vazirmatn (the GAMALOOP shop app's and gamaloop.com's Persian font) in place of Tajawal
+        val vazir = when (file) {
+            "Tajawal-Regular.ttf" -> "Vazirmatn-Regular.ttf"
+            "Tajawal-Bold.ttf" -> "Vazirmatn-Bold.ttf"
+            "Tajawal-ExtraBold.ttf" -> "Vazirmatn-ExtraBold.ttf"
+            else -> null
+        }
+        if (vazir != null) {
+            try {
+                return@getOrPut Typeface.createFromAsset(ctx.assets, "fonts/$vazir")
+            } catch (e: RuntimeException) {
+                // (then the core's Tajawal)
+            }
+        }
         try {
             Kit.fontFile(ctx, file)?.let { Typeface.createFromFile(it) } ?: Typeface.DEFAULT
         } catch (e: RuntimeException) {
