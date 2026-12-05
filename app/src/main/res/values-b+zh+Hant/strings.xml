@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">VI Translator</string>
+    <string name="app_name">GAMALOOP</string>
     <string name="ui_language">介面語言</string>
     <string name="phone_language">跟隨手機</string>
 
@@ -33,7 +33,7 @@
     <string name="xbox_status">已讀取 %1$d 個影格（%2$s）</string>
 
     <string name="step_tv">2. 連線電視</string>
-    <string name="tv_hint">在電視（Android TV、LG 或 Samsung）上開啟 VI Translator：它會顯示一組 6 位數代碼。</string>
+    <string name="tv_hint">在電視（Android TV、LG 或 Samsung）上開啟 GAMALOOP：它會顯示一組 6 位數代碼。</string>
     <string name="tv_none">尚未連線電視。</string>
     <string name="tv_find">尋找電視</string>
     <string name="tv_found_none">找不到電視：電視應用程式是否已開啟並在同一網路中？你可以輸入它的位址。</string>
@@ -53,7 +53,7 @@
     <string name="translate_into">翻譯為</string>
 
     <string name="step_start">4. 翻譯</string>
-    <string name="keep_open_hint">遊玩時請保持 VI Translator 開啟（使用 PS5 時可以關閉螢幕）。</string>
+    <string name="keep_open_hint">遊玩時請保持 GAMALOOP 開啟（使用 PS5 時可以關閉螢幕）。</string>
     <string name="start">開始翻譯</string>
     <string name="stop">停止</string>
     <string name="choose_console">請先選擇你的主機。</string>

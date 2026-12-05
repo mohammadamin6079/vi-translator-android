@@ -49,7 +49,8 @@ object T {
     operator fun invoke(en: String, vararg vars: Pair<String, Any?>): String {
         var s = dict[en] ?: en
         for ((k, v) in vars) s = s.replace("{$k}", v.toString())
-        return s
+        // GAMALOOP: the app's name in the core's phrases (Persian and English)
+        return s.replace("VI Translator", "GAMALOOP").replace("وی‌آی ترنسلیتور", "گامالوپ").replace("وی آی ترنسلیتور", "گامالوپ")
     }
 
     // (Throwable: UnsatisfiedLinkError in a build without the core's library)

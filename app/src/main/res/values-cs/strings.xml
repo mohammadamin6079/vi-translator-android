@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">VI Translator</string>
+    <string name="app_name">GAMALOOP</string>
     <string name="ui_language">Jazyk aplikace</string>
     <string name="phone_language">Podle telefonu</string>
 
@@ -33,7 +33,7 @@
     <string name="xbox_status">Přečteno snímků: %1$d (%2$s)</string>
 
     <string name="step_tv">2. Připojit televizi</string>
-    <string name="tv_hint">Otevřete VI Translator na televizi (Android TV, LG nebo Samsung): zobrazí 6místný kód.</string>
+    <string name="tv_hint">Otevřete GAMALOOP na televizi (Android TV, LG nebo Samsung): zobrazí 6místný kód.</string>
     <string name="tv_none">Zatím není připojena žádná televize.</string>
     <string name="tv_find">Najít televize</string>
     <string name="tv_found_none">Nebyla nalezena žádná televize: je aplikace na televizi otevřená a ve stejné síti? Adresu můžete zadat ručně.</string>
@@ -53,7 +53,7 @@
     <string name="translate_into">Přeložit do</string>
 
     <string name="step_start">4. Překlad</string>
-    <string name="keep_open_hint">Během hraní nechte VI Translator otevřený (s PS5 může být obrazovka vypnutá).</string>
+    <string name="keep_open_hint">Během hraní nechte GAMALOOP otevřený (s PS5 může být obrazovka vypnutá).</string>
     <string name="start">Spustit překlad</string>
     <string name="stop">Zastavit</string>
     <string name="choose_console">Nejprve vyberte konzoli.</string>

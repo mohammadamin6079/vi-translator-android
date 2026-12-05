@@ -31,7 +31,8 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.vitranslator.phone"
+        // GAMALOOP: its own package name (installs beside VI Translator and the GAMALOOP shop app, com.gamaloop.app)
+        applicationId = "com.gamaloop.subtitle"
         // Android 8.0: PixelCopy of a window (the Xbox player) and the decoder writing to an ImageReader
         minSdk = 26
         targetSdk = 36
@@ -61,7 +62,8 @@ android {
     productFlavors {
         create("github") {
             dimension = "store"
-            buildConfigField("boolean", "SELF_UPDATE", "true")
+            // GAMALOOP: no updates from VI Translator's releases (they are another app)
+            buildConfigField("boolean", "SELF_UPDATE", "false")
         }
         create("play") {
             dimension = "store"

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">VI Translator</string>
+    <string name="app_name">GAMALOOP</string>
     <string name="ui_language">অ্যাপের ভাষা</string>
     <string name="phone_language">ফোনের ভাষা</string>
 
@@ -33,7 +33,7 @@
     <string name="xbox_status">%1$d ফ্রেম পড়া হয়েছে (%2$s)</string>
 
     <string name="step_tv">2. একটি টিভি সংযুক্ত করুন</string>
-    <string name="tv_hint">টিভিতে VI Translator খুলুন (Android TV, LG বা Samsung): এটি একটি 6 সংখ্যার কোড দেখায়।</string>
+    <string name="tv_hint">টিভিতে GAMALOOP খুলুন (Android TV, LG বা Samsung): এটি একটি 6 সংখ্যার কোড দেখায়।</string>
     <string name="tv_none">এখনও কোনো টিভি সংযুক্ত নেই।</string>
     <string name="tv_find">টিভি খুঁজুন</string>
     <string name="tv_found_none">কোনো টিভি পাওয়া যায়নি: টিভি অ্যাপ কি খোলা এবং একই নেটওয়ার্কে আছে? আপনি এর ঠিকানা লিখতে পারেন।</string>
@@ -53,7 +53,7 @@
     <string name="translate_into">যে ভাষায় অনুবাদ</string>
 
     <string name="step_start">4. অনুবাদ</string>
-    <string name="keep_open_hint">খেলার সময় VI Translator খোলা রাখুন (PS5-এর সাথে স্ক্রিন বন্ধ থাকতে পারে)।</string>
+    <string name="keep_open_hint">খেলার সময় GAMALOOP খোলা রাখুন (PS5-এর সাথে স্ক্রিন বন্ধ থাকতে পারে)।</string>
     <string name="start">অনুবাদ শুরু করুন</string>
     <string name="stop">থামান</string>
     <string name="choose_console">আগে আপনার কনসোল বেছে নিন।</string>

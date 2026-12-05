@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">VI Translator</string>
+    <string name="app_name">GAMALOOP</string>
     <string name="ui_language">Limba aplicației</string>
     <string name="phone_language">Cea a telefonului</string>
 
@@ -33,7 +33,7 @@
     <string name="xbox_status">%1$d cadre citite (%2$s)</string>
 
     <string name="step_tv">2. Conectează un televizor</string>
-    <string name="tv_hint">Deschideți VI Translator pe televizor (Android TV, LG sau Samsung): afișează un cod din 6 cifre.</string>
+    <string name="tv_hint">Deschideți GAMALOOP pe televizor (Android TV, LG sau Samsung): afișează un cod din 6 cifre.</string>
     <string name="tv_none">Niciun televizor conectat încă.</string>
     <string name="tv_find">Caută televizoare</string>
     <string name="tv_found_none">Niciun televizor găsit: este aplicația deschisă pe televizor și în aceeași rețea? Puteți scrie adresa lui.</string>
@@ -53,7 +53,7 @@
     <string name="translate_into">Tradu în</string>
 
     <string name="step_start">4. Traducere</string>
-    <string name="keep_open_hint">Țineți VI Translator deschis cât jucați (cu un PS5, ecranul poate fi stins).</string>
+    <string name="keep_open_hint">Țineți GAMALOOP deschis cât jucați (cu un PS5, ecranul poate fi stins).</string>
     <string name="start">Începe traducerea</string>
     <string name="stop">Oprește</string>
     <string name="choose_console">Alegeți mai întâi consola.</string>

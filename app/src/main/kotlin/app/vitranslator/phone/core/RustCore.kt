@@ -61,20 +61,29 @@ class RustCore(context: Context, recognizer: Recognizer) : Core {
     )
 
     init {
-        // the free local translator ("local"): Google's on-device translation
-        app.vitranslator.core.setDeviceTranslator(app.vitranslator.phone.run.MlTranslate.device)
+        // GAMALOOP: the core's "local" service is the site's subtitle memory, then the site's AI
+        app.vitranslator.core.setDeviceTranslator(app.vitranslator.phone.gamaloop.Gamaloop.translator)
     }
 
     override val name: String = "vi-translator-core ${coreVersion()}"
 
-    override fun games(): List<Game> = engine.games().map { Game(it.id, it.name) }
+    /** GAMALOOP: only the games the site's panel lists (all of them until the list is downloaded, or when none matches) */
+    override fun games(): List<Game> {
+        val all = engine.games().map { Game(it.id, it.name) }
+        if (app.vitranslator.phone.gamaloop.Gamaloop.catalog().isEmpty()) return all
+        val listed = all.filter { app.vitranslator.phone.gamaloop.Gamaloop.siteGame(it.id, it.name) != null }
+        return listed.ifEmpty { all }
+    }
 
     override fun languages(): List<Language> = coreLanguages().map { Language(it.code, it.native.ifEmpty { it.name }, it.rtl, it.name) }
 
     override fun prepare(game: String, language: String) {
         shown.clear()
+        // GAMALOOP: the game's subtitles from the site first (before the engine starts), and Persian always
+        val name = engine.games().firstOrNull { it.id == game }?.name ?: game
+        app.vitranslator.phone.gamaloop.Gamaloop.prepare(game, name) { listener?.status(it) }
         try {
-            engine.prepare(game, language)
+            engine.prepare(game, if (language == "fa") language else "fa")
         } catch (e: FfiCoreException) {
             throw CoreException((e as? FfiCoreException.Failed)?.reason ?: e.message ?: e.toString())
         }

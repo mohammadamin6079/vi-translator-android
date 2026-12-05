@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">VI Translator</string>
+    <string name="app_name">GAMALOOP</string>
     <string name="ui_language">Ngôn ngữ ứng dụng</string>
     <string name="phone_language">Theo điện thoại</string>
 
@@ -33,7 +33,7 @@
     <string name="xbox_status">Đã đọc %1$d khung hình (%2$s)</string>
 
     <string name="step_tv">2. Kết nối TV</string>
-    <string name="tv_hint">Mở VI Translator trên TV (Android TV, LG hoặc Samsung): TV sẽ hiển thị mã 6 chữ số.</string>
+    <string name="tv_hint">Mở GAMALOOP trên TV (Android TV, LG hoặc Samsung): TV sẽ hiển thị mã 6 chữ số.</string>
     <string name="tv_none">Chưa kết nối TV nào.</string>
     <string name="tv_find">Tìm TV</string>
     <string name="tv_found_none">Không tìm thấy TV: ứng dụng trên TV đã mở và cùng mạng chưa? Bạn có thể nhập địa chỉ của TV.</string>
@@ -53,7 +53,7 @@
     <string name="translate_into">Dịch sang</string>
 
     <string name="step_start">4. Dịch</string>
-    <string name="keep_open_hint">Hãy để VI Translator mở khi chơi (với PS5 có thể tắt màn hình).</string>
+    <string name="keep_open_hint">Hãy để GAMALOOP mở khi chơi (với PS5 có thể tắt màn hình).</string>
     <string name="start">Bắt đầu dịch</string>
     <string name="stop">Dừng</string>
     <string name="choose_console">Hãy chọn máy chơi game trước.</string>

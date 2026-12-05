@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">VI Translator</string>
+    <string name="app_name">GAMALOOP</string>
     <string name="ui_language">యాప్ భాష</string>
     <string name="phone_language">ఫోన్ భాష</string>
 
@@ -33,7 +33,7 @@
     <string name="xbox_status">%1$d ఫ్రేమ్‌లు చదివింది (%2$s)</string>
 
     <string name="step_tv">2. టీవీని కనెక్ట్ చేయండి</string>
-    <string name="tv_hint">టీవీలో VI Translator తెరవండి (Android TV, LG లేదా Samsung): అది 6 అంకెల కోడ్‌ను చూపుతుంది.</string>
+    <string name="tv_hint">టీవీలో GAMALOOP తెరవండి (Android TV, LG లేదా Samsung): అది 6 అంకెల కోడ్‌ను చూపుతుంది.</string>
     <string name="tv_none">ఇంకా ఏ టీవీ కనెక్ట్ కాలేదు.</string>
     <string name="tv_find">టీవీలను కనుగొనండి</string>
     <string name="tv_found_none">టీవీ కనుగొనబడలేదు: టీవీ యాప్ తెరిచి, అదే నెట్‌వర్క్‌లో ఉందా? దాని చిరునామాను టైప్ చేయవచ్చు.</string>
@@ -53,7 +53,7 @@
     <string name="translate_into">అనువాద భాష</string>
 
     <string name="step_start">4. అనువదించండి</string>
-    <string name="keep_open_hint">ఆడుతున్నప్పుడు VI Translatorను తెరిచే ఉంచండి (PS5తో అయితే స్క్రీన్ ఆఫ్‌లో ఉండవచ్చు).</string>
+    <string name="keep_open_hint">ఆడుతున్నప్పుడు GAMALOOPను తెరిచే ఉంచండి (PS5తో అయితే స్క్రీన్ ఆఫ్‌లో ఉండవచ్చు).</string>
     <string name="start">అనువాదం ప్రారంభించు</string>
     <string name="stop">ఆపు</string>
     <string name="choose_console">ముందుగా మీ కన్సోల్‌ను ఎంచుకోండి.</string>

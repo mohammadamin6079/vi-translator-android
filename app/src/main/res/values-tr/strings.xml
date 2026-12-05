@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">VI Translator</string>
+    <string name="app_name">GAMALOOP</string>
     <string name="ui_language">Uygulama dili</string>
     <string name="phone_language">Telefonunki</string>
 
@@ -33,7 +33,7 @@
     <string name="xbox_status">%1$d kare okundu (%2$s)</string>
 
     <string name="step_tv">2. Televizyon bağla</string>
-    <string name="tv_hint">VI Translator\'ı televizyonda aç (Android TV, LG veya Samsung): 6 haneli bir kod gösterir.</string>
+    <string name="tv_hint">GAMALOOP\'ı televizyonda aç (Android TV, LG veya Samsung): 6 haneli bir kod gösterir.</string>
     <string name="tv_none">Henüz bağlı televizyon yok.</string>
     <string name="tv_find">Televizyonları bul</string>
     <string name="tv_found_none">Televizyon bulunamadı: TV uygulaması açık ve aynı ağda mı? Adresini yazabilirsin.</string>
@@ -53,7 +53,7 @@
     <string name="translate_into">Çeviri dili</string>
 
     <string name="step_start">4. Çevir</string>
-    <string name="keep_open_hint">Oynarken VI Translator\'ı açık tut (PS5 ile ekran kapalı olabilir).</string>
+    <string name="keep_open_hint">Oynarken GAMALOOP\'ı açık tut (PS5 ile ekran kapalı olabilir).</string>
     <string name="start">Çevirmeye başla</string>
     <string name="stop">Durdur</string>
     <string name="choose_console">Önce konsolunu seç.</string>

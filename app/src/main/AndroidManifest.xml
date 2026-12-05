@@ -52,6 +52,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- GAMALOOP: the shop app (or a link) hands over the activation code:
+                 gamaloop-subtitle://activate?code=GAMA-… -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="gamaloop-subtitle" android:host="activate" />
+            </intent-filter>
         </activity>
 
         <activity

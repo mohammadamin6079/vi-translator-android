@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">VI Translator</string>
+    <string name="app_name">GAMALOOP</string>
     <string name="ui_language">Bahasa aplikasi</string>
     <string name="phone_language">Sesuai ponsel</string>
 
@@ -33,7 +33,7 @@
     <string name="xbox_status">Membaca %1$d frame (%2$s)</string>
 
     <string name="step_tv">2. Hubungkan TV</string>
-    <string name="tv_hint">Buka VI Translator di TV (Android TV, LG, atau Samsung): TV akan menampilkan kode 6 digit.</string>
+    <string name="tv_hint">Buka GAMALOOP di TV (Android TV, LG, atau Samsung): TV akan menampilkan kode 6 digit.</string>
     <string name="tv_none">Belum ada TV yang terhubung.</string>
     <string name="tv_find">Cari TV</string>
     <string name="tv_found_none">TV tidak ditemukan: apakah aplikasi TV terbuka dan di jaringan yang sama? Anda bisa mengetik alamatnya.</string>
@@ -53,7 +53,7 @@
     <string name="translate_into">Terjemahkan ke</string>
 
     <string name="step_start">4. Terjemahkan</string>
-    <string name="keep_open_hint">Biarkan VI Translator tetap terbuka selama bermain (dengan PS5, layar boleh mati).</string>
+    <string name="keep_open_hint">Biarkan GAMALOOP tetap terbuka selama bermain (dengan PS5, layar boleh mati).</string>
     <string name="start">Mulai menerjemahkan</string>
     <string name="stop">Hentikan</string>
     <string name="choose_console">Pilih konsol Anda terlebih dahulu.</string>

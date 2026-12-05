@@ -27,7 +27,6 @@ import app.vitranslator.phone.Updater
 import app.vitranslator.phone.core.CoreListener
 import app.vitranslator.phone.run.Live
 import app.vitranslator.phone.run.TranslateService
-import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
@@ -78,8 +77,8 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
                 // the interface language and the theme are the desktop's settings; the phone's language picks the first
                 var lang = cfg.str("ui_lang")
                 if (lang.isEmpty()) {
-                    T.load(this, "en")
-                    lang = T.fromLocale(Locale.getDefault())
+                    // GAMALOOP: Persian first (the player can still choose another in the settings)
+                    lang = "fa"
                     cfg.put("ui_lang", lang)
                 }
                 val dark = cfg.str("theme", "dark") != "light"
@@ -92,6 +91,8 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
                 }
                 loaded = true
                 build()
+                // GAMALOOP: a code from the shop app (or a link), else ask for one on the first start
+                if (!GamaloopUi.takeCode(this, intent)) GamaloopUi.askIfMissing(this)
                 debugOptions(intent)
                 offerCrash()
             }
@@ -514,7 +515,10 @@ class MainActivity : Activity(), Live.Watcher, CoreListener, Host {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (loaded) debugOptions(intent)
+        if (loaded) {
+            GamaloopUi.takeCode(this, intent)
+            debugOptions(intent)
+        }
     }
 
     @Deprecated("Deprecated in Java")

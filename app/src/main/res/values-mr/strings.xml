@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">VI Translator</string>
+    <string name="app_name">GAMALOOP</string>
     <string name="ui_language">ॲपची भाषा</string>
     <string name="phone_language">फोनची भाषा</string>
 
@@ -33,7 +33,7 @@
     <string name="xbox_status">%1$d फ्रेम वाचल्या (%2$s)</string>
 
     <string name="step_tv">2. टीव्ही जोडा</string>
-    <string name="tv_hint">टीव्हीवर VI Translator उघडा (Android TV, LG किंवा Samsung): तो 6 अंकी कोड दाखवतो.</string>
+    <string name="tv_hint">टीव्हीवर GAMALOOP उघडा (Android TV, LG किंवा Samsung): तो 6 अंकी कोड दाखवतो.</string>
     <string name="tv_none">अजून कोणताही टीव्ही जोडलेला नाही.</string>
     <string name="tv_find">टीव्ही शोधा</string>
     <string name="tv_found_none">कोणताही टीव्ही सापडला नाही: टीव्ही ॲप उघडे आहे आणि त्याच नेटवर्कवर आहे का? तुम्ही त्याचा पत्ता टाइप करू शकता.</string>
@@ -53,7 +53,7 @@
     <string name="translate_into">या भाषेत भाषांतर</string>
 
     <string name="step_start">4. अनुवाद करा</string>
-    <string name="keep_open_hint">खेळताना VI Translator उघडे ठेवा (PS5 सोबत स्क्रीन बंद असू शकते).</string>
+    <string name="keep_open_hint">खेळताना GAMALOOP उघडे ठेवा (PS5 सोबत स्क्रीन बंद असू शकते).</string>
     <string name="start">अनुवाद सुरू करा</string>
     <string name="stop">थांबवा</string>
     <string name="choose_console">आधी तुमचा कन्सोल निवडा.</string>

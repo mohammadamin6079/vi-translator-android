@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">VI Translator</string>
+    <string name="app_name">GAMALOOP</string>
     <string name="ui_language">Lugha ya programu</string>
     <string name="phone_language">Ya simu</string>
 
@@ -33,7 +33,7 @@
     <string name="xbox_status">Imesoma fremu %1$d (%2$s)</string>
 
     <string name="step_tv">2. Unganisha TV</string>
-    <string name="tv_hint">Fungua VI Translator kwenye TV (Android TV, LG au Samsung): itaonyesha msimbo wa tarakimu 6.</string>
+    <string name="tv_hint">Fungua GAMALOOP kwenye TV (Android TV, LG au Samsung): itaonyesha msimbo wa tarakimu 6.</string>
     <string name="tv_none">Bado hakuna TV iliyounganishwa.</string>
     <string name="tv_find">Tafuta TV</string>
     <string name="tv_found_none">Hakuna TV iliyopatikana: je, programu ya TV imefunguliwa na iko kwenye mtandao uleule? Unaweza kuandika anwani yake.</string>
@@ -53,7 +53,7 @@
     <string name="translate_into">Tafsiri kwa</string>
 
     <string name="step_start">4. Tafsiri</string>
-    <string name="keep_open_hint">Acha VI Translator wazi unapocheza (ukitumia PS5 skrini inaweza kuzimwa).</string>
+    <string name="keep_open_hint">Acha GAMALOOP wazi unapocheza (ukitumia PS5 skrini inaweza kuzimwa).</string>
     <string name="start">Anza kutafsiri</string>
     <string name="stop">Simamisha</string>
     <string name="choose_console">Chagua koni yako kwanza.</string>

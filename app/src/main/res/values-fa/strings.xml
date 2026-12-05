@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">VI Translator</string>
+    <string name="app_name">گامالوپ</string>
     <string name="ui_language">زبان برنامه</string>
     <string name="phone_language">زبان گوشی</string>
 
@@ -33,7 +33,7 @@
     <string name="xbox_status">%1$d فریم خوانده شد (%2$s)</string>
 
     <string name="step_tv">2. اتصال یک تلویزیون</string>
-    <string name="tv_hint">VI Translator را روی تلویزیون باز کنید (Android TV، LG یا Samsung): یک کد شش‌رقمی نشان می‌دهد.</string>
+    <string name="tv_hint">گامالوپ را روی تلویزیون باز کنید (Android TV، LG یا Samsung): یک کد شش‌رقمی نشان می‌دهد.</string>
     <string name="tv_none">هنوز تلویزیونی متصل نیست.</string>
     <string name="tv_find">پیدا کردن تلویزیون‌ها</string>
     <string name="tv_found_none">تلویزیونی پیدا نشد: آیا برنامهٔ تلویزیون باز و در همان شبکه است؟ می‌توانید نشانی آن را تایپ کنید.</string>
@@ -53,7 +53,7 @@
     <string name="translate_into">ترجمه به</string>
 
     <string name="step_start">4. ترجمه</string>
-    <string name="keep_open_hint">هنگام بازی VI Translator را باز نگه دارید (با PS5 صفحه می‌تواند خاموش باشد).</string>
+    <string name="keep_open_hint">هنگام بازی گامالوپ را باز نگه دارید (با PS5 صفحه می‌تواند خاموش باشد).</string>
     <string name="start">شروع ترجمه</string>
     <string name="stop">توقف</string>
     <string name="choose_console">ابتدا کنسول خود را انتخاب کنید.</string>

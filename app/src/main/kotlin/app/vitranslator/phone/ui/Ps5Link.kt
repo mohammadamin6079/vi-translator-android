@@ -74,7 +74,7 @@ class Ps5Link(private val h: Host, private val redraw: () -> Unit) {
         val d1 = accountOk && !editingAccount
         val d2 = addressOk && !editingAddress
         into.addView(stepper(listOf(T("Sign in to PSN") to d1, T("Find your PS5") to d2, T("Enter the PIN from the PS5") to false)))
-        into.addView(step(1, T("Sign in to PSN"), accountOk && !editingAccount, true, signInStep(accountOk)))
+        into.addView(step(1, "حساب PSN (فقط Online ID)", accountOk && !editingAccount, true, signInStep(accountOk)))
         into.addView(step(2, T("Find your PS5"), addressOk && !editingAddress, accountOk && !editingAccount, findStep(addressOk)))
         into.addView(step(3, T("Enter the PIN from the PS5"), false, addressOk && accountOk && !editingAddress && !editingAccount, pinStep()))
     }
@@ -247,7 +247,7 @@ class Ps5Link(private val h: Host, private val redraw: () -> Unit) {
             c.addView(k.row(
                 k.icon(R.drawable.ic_check, k.ok, 20),
                 k.grow(k.column(
-                    k.text(T("Signed in: the account ID is ready"), k.base, k.text, k.bold),
+                    k.text("کد Remote Play (Account ID) آماده است", k.base, k.text, k.bold),
                     k.muted(Ps5.accountId(h.act), small = true).apply { textDirection = View.TEXT_DIRECTION_LTR; textAlignment = View.TEXT_ALIGNMENT_VIEW_START },
                 )),
                 k.link(T("Change")) {
@@ -258,13 +258,34 @@ class Ps5Link(private val h: Host, private val redraw: () -> Unit) {
             ))
             return c
         }
-        c.addView(k.callout(T("Sign in with a second PSN account, not the one you play with: Remote Play signs it in on the PS5. Only its account ID is kept."), k.warn))
-        c.addView(k.button(T("Sign in to PSN"), primary = true) {
-            @Suppress("DEPRECATION")
-            h.act.startActivityForResult(Intent(h.act, PsnLoginActivity::class.java), REQ_PSN)
-        }.apply { layoutParams = lp(10) })
-        c.addView(k.muted(T("If Sony says it can't connect, wait a few seconds and press Sign In again; or sign in with a browser."), small = true).apply { setPadding(0, k.dp(8), 0, 0) })
-        c.addView(k.link(T("Sign in with a browser")) { pasteAddress() })
+        // GAMALOOP: no Sony sign-in: the Online ID alone, and the account ID from the GAMALOOP server
+        c.addView(k.muted("Online ID (نام کاربری PSN) حسابی را که با آن ریموت‌پلی وصل می‌شوید وارد کنید. ورود به حساب سونی لازم نیست؛ کد Remote Play از سرور گامالوپ گرفته می‌شود.", small = true))
+        val online = k.input("", "Online ID", ltr = true) {}
+        c.addView(k.field("Online ID", online))
+        lateinit var get: View
+        get = k.button("دریافت کد Remote Play", primary = true) {
+            val oid = online.text.toString().trim()
+            if (!Regex("^[A-Za-z][A-Za-z0-9_-]{2,15}$").matches(oid)) {
+                android.widget.Toast.makeText(h.act, "Online ID معتبر نیست (۳ تا ۱۶ حرف انگلیسی، عدد، _ یا -).", android.widget.Toast.LENGTH_LONG).show()
+                return@button
+            }
+            get.isEnabled = false
+            (get as? android.widget.TextView)?.text = "در حال دریافت…"
+            h.io {
+                val (id, why) = app.vitranslator.phone.gamaloop.Gamaloop.psnLookup(oid)
+                h.ui {
+                    if (id != null && validAccount(id)) {
+                        Ps5.saveAccountId(h.act, id)
+                        editingAccount = false
+                        android.widget.Toast.makeText(h.act, "کد Remote Play دریافت شد ✓", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        android.widget.Toast.makeText(h.act, why ?: "کد دریافت نشد.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    redraw()
+                }
+            }
+        }.apply { layoutParams = lp(10) }
+        c.addView(get)
         // (an account ID already known: typed or pasted)
         val typed = k.input(Ps5.accountId(h.act), "", ltr = true) {}
         c.addView(k.field(T("Or type the account ID"), typed))

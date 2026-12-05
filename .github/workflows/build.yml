@@ -3,7 +3,8 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, gamaloop]
+  workflow_dispatch:
   pull_request:
 
 permissions:
@@ -78,6 +79,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: vi-translator-android-debug
+          name: gamaloop-android-debug
           path: app/build/outputs/apk/github/debug/app-github-debug.apk
           if-no-files-found: error

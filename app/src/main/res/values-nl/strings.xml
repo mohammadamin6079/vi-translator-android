@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">VI Translator</string>
+    <string name="app_name">GAMALOOP</string>
     <string name="ui_language">App-taal</string>
     <string name="phone_language">Die van de telefoon</string>
 
@@ -33,7 +33,7 @@
     <string name="xbox_status">%1$d frames gelezen (%2$s)</string>
 
     <string name="step_tv">2. Tv koppelen</string>
-    <string name="tv_hint">Open VI Translator op de tv (Android TV, LG of Samsung): die toont een 6-cijferige code.</string>
+    <string name="tv_hint">Open GAMALOOP op de tv (Android TV, LG of Samsung): die toont een 6-cijferige code.</string>
     <string name="tv_none">Nog geen tv verbonden.</string>
     <string name="tv_find">Tv\'s zoeken</string>
     <string name="tv_found_none">Geen tv gevonden: is de tv-app open en op hetzelfde netwerk? Je kunt het adres typen.</string>
@@ -53,7 +53,7 @@
     <string name="translate_into">Vertalen naar</string>
 
     <string name="step_start">4. Vertalen</string>
-    <string name="keep_open_hint">Houd VI Translator open tijdens het spelen (met een PS5 mag het scherm uit).</string>
+    <string name="keep_open_hint">Houd GAMALOOP open tijdens het spelen (met een PS5 mag het scherm uit).</string>
     <string name="start">Vertalen starten</string>
     <string name="stop">Stoppen</string>
     <string name="choose_console">Kies eerst je console.</string>

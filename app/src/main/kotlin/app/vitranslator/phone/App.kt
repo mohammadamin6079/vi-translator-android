@@ -10,7 +10,15 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Crashes.install(this)
+        app.vitranslator.phone.gamaloop.Gamaloop.init(this)
         core = Cores.create(this, MlKitRecognizer())
+        // GAMALOOP: Persian, and the site's memory + AI as the translator (the "local" service, which
+        // calls Gamaloop.translator); VI Translator's own ready translations off, so the site's come first
+        try {
+            core.updateConfig("""{"engine":"local","target_lang":"fa","shared_translations":false}""")
+        } catch (e: Exception) {
+            android.util.Log.w("App", "GAMALOOP settings", e)
+        }
         // (the stream resolutions this app kept itself before the core had them: moved in, once)
         try {
             val prefs = Prefs(this)

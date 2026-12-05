@@ -49,20 +49,20 @@ class Kit(val ctx: Context, val dark: Boolean) {
     val line = if (dark) 0xff2f2440.toInt() else 0xffe3d8ec.toInt()
     val text = if (dark) 0xfff1ebf8.toInt() else 0xff241a31.toInt()
     val muted = if (dark) 0xffa193b5.toInt() else 0xff6f6283.toInt()
-    val pink = if (dark) 0xffff5aa5.toInt() else 0xffe0367f.toInt()
-    val orange = if (dark) 0xffff9a4a.toInt() else 0xfff07a2a.toInt()
+    val pink = if (dark) 0xff4d7bff.toInt() else 0xff0634d2.toInt() // GAMALOOP blue (gamaloop.com #0634d2)
+    val orange = if (dark) 0xfff5ca23.toInt() else 0xffd9a90a.toInt() // GAMALOOP yellow (#f5ca23)
     val neon = if (dark) 0xff3ef0d8.toInt() else 0xff0d9488.toInt()
-    val accentUi = if (dark) 0xffff6fae.toInt() else 0xffd42e78.toInt()
-    val accentSoft = if (dark) 0x1fff5aa5 else 0x1ae0367f
+    val accentUi = if (dark) 0xff6f94ff.toInt() else 0xff0634d2.toInt()
+    val accentSoft = if (dark) 0x1f4d7bff else 0x1a0634d2
     val stage = if (dark) 0xff07050b.toInt() else 0xff0d0915.toInt()
     val ok = if (dark) 0xff3ef0d8.toInt() else 0xff0f8f6b.toInt()
     val warn = if (dark) 0xffffb35c.toInt() else 0xffc2620a.toInt()
     val err = if (dark) 0xffff7a7a.toInt() else 0xffdc2626.toInt()
 
     /** the read-area boxes (drawn over the dark game picture) */
-    val accent = 0xffffd25a.toInt()
-    val sunsetFrom = 0xffff4f9a.toInt()
-    val sunsetTo = 0xffff8a3d.toInt()
+    val accent = 0xfff5ca23.toInt()
+    val sunsetFrom = 0xff0634d2.toInt()
+    val sunsetTo = 0xff3d6bff.toInt()
 
     // ---- type: the desktop's Tajawal for right-to-left interfaces, the system's sans for the rest
     private val arabicUi = T.code in listOf("ar", "fa", "ur")
