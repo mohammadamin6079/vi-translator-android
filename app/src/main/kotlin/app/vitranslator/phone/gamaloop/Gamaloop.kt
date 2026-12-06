@@ -319,10 +319,26 @@ object Gamaloop {
     private val outbox = LinkedBlockingQueue<Pending>()
     private val sent = ConcurrentHashMap.newKeySet<String>()
 
+    private val junkTime = Regex("""\d+:\d\d""")
+    private val junkSym = Regex("""[<>{}\[\]|_=~^*#@\\]""")
+    private val junkMix = Regex("""[A-Za-z]\d[A-Za-z]|\b\d[A-Z]{3,}\b""")
+    private val junkWord = Regex("""[A-Za-z']+""")
+    private val vowel = Regex("""[aeiouyAEIOUY]""")
+
+    /** Same rules as the server's ocr_junk: player times (0:40/28:26), stray symbols, words glued to digits
+     *  (4ROFF, Frank1in), or a short line with a vowel-less word. */
+    internal fun ocrJunk(src: String): Boolean {
+        if (junkTime.containsMatchIn(src) || junkSym.containsMatchIn(src) || junkMix.containsMatchIn(src)) return true
+        val words = junkWord.findAll(src).map { it.value }.toList()
+        val bad = words.count { it.length > 2 && !vowel.containsMatchIn(it) }
+        return bad > 0 && words.size <= 3
+    }
+
     /** score 3: an AI translation (MODEL_SCORE "openai"/"gpt"); the server keeps the better one */
     private fun push(src: String, dst: String) {
         val game = loaded.ifEmpty { return }
         if (src.trim().length < 4) return // (single words and pieces of names: not worth the site's memory)
+        if (ocrJunk(src)) return // (half-read OCR lines must not reach the site's memory; the server checks too)
         if (!sent.add("$game\u0000${normalize(src)}")) return
         outbox.offer(Pending(game, src.trim(), dst))
         startPusher()
@@ -423,9 +439,12 @@ object Gamaloop {
             lastEtag = c.getHeaderField("ETag")
             val stream = if (st >= 400) c.errorStream else c.inputStream
             val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            // no disconnect(): the body is read to the end, so the socket goes back to the keep-alive pool and the
+            // next request (AI, push, ping) skips the TCP handshake — about one round trip faster each time
             return st to text
-        } finally {
+        } catch (e: Exception) {
             c.disconnect()
+            throw e
         }
     }
 }
