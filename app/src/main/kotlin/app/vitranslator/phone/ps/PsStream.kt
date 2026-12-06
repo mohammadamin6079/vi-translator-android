@@ -61,6 +61,23 @@ class PsStream(
     var stats: StreamStats? = null
         private set
 
+    // ---- GAMALOOP: a picture that stopped comes back by itself
+    // Switching the PS5's user (the game's account on the TV, the Remote Play one in the background) can leave
+    // the stream up but without a picture: the decoder waits for a keyframe that never comes. When no frame has
+    // come for a few seconds, the session is opened again (the same surface and settings); the app goes on.
+    private var info: ConnectInfo? = null
+    private var surfaceRef: android.view.Surface? = null
+    private var profileRef: ConnectVideoProfile? = null
+    private var optionsRef: StreamOptions? = null
+    private var watchdog: ScheduledExecutorService? = null
+    @Volatile private var streaming = false
+    @Volatile private var cantDisplay = false
+    @Volatile private var stopped = false
+    private var lastFrames = 0L
+    private var lastChange = 0L
+    private var restarts = 0
+    private var nextRestartAt = 0L
+
     fun start(resolution: VideoResolutionPreset = VideoResolutionPreset.RES_1080P, options: StreamOptions = StreamOptions()) {
         val profile = profile(resolution, options)
         // (through the GPU: the decoder's own buffers can't be read by the CPU on every phone, see GlFrames)
@@ -84,27 +101,107 @@ class PsStream(
             true, console.host, console.registKey, console.rpKey, profile,
             decoder = if (options.software) 1 else 0, lowLatency = options.lowLatency, fastRecovery = options.fastRecovery,
         )
+        this.info = info
+        surfaceRef = surface
+        profileRef = profile
+        optionsRef = options
+        stopped = false
+        if (!openSession(first = true)) return
+        startWatchdog()
+    }
+
+    /** A chiaki session on the surface; false (and FAILED told, on the first) if it couldn't start. */
+    private fun openSession(first: Boolean): Boolean {
+        val info = info ?: return false
+        val surface = surfaceRef ?: return false
+        val profile = profileRef ?: return false
+        val options = optionsRef ?: StreamOptions()
         val s = try {
             Session(info, logFile, false)
         } catch (e: CreateError) {
-            listener.onState(State.FAILED, e.errorCode.toString())
-            return
+            if (first) listener.onState(State.FAILED, e.errorCode.toString())
+            return false
         }
         s.eventCallback = { ev ->
-            when (ev) {
-                ConnectedEvent -> listener.onState(State.STREAMING, null)
+            // (events of a session already replaced are not this stream's any more)
+            if (session === s) when (ev) {
+                ConnectedEvent -> {
+                    streaming = true
+                    lastChange = System.currentTimeMillis()
+                    listener.onState(State.STREAMING, null)
+                }
                 is LoginPinRequestEvent -> listener.onLoginPin(ev.pinIncorrect)
-                is QuitEvent -> listener.onState(if (ev.reason.isError) State.FAILED else State.ENDED, ev.reasonString ?: ev.reason.toString())
+                is QuitEvent -> {
+                    streaming = false
+                    listener.onState(if (ev.reason.isError) State.FAILED else State.ENDED, ev.reasonString ?: ev.reason.toString())
+                }
                 is RumbleEvent -> Unit
-                is CantDisplayEvent -> listener.onCantDisplay(ev.cantDisplay)
+                is CantDisplayEvent -> {
+                    cantDisplay = ev.cantDisplay
+                    listener.onCantDisplay(ev.cantDisplay)
+                }
             }
         }
         s.setSurface(surface)
         session = s
-        if (options.stats) pollStats(s, profile)
-        listener.onState(State.CONNECTING, null)
+        if (options.stats && first) pollStats(s, profile)
+        if (first) listener.onState(State.CONNECTING, null)
         val err = s.start()
-        if (!err.isSuccess) listener.onState(State.FAILED, err.toString())
+        if (!err.isSuccess) {
+            if (first) listener.onState(State.FAILED, err.toString())
+            return false
+        }
+        return true
+    }
+
+    private fun startWatchdog() {
+        val w = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "ps-watchdog").apply { isDaemon = true } }
+        watchdog = w
+        lastChange = System.currentTimeMillis()
+        w.scheduleWithFixedDelay({
+            try {
+                watch()
+            } catch (e: Throwable) {
+                Log.w(TAG, "watchdog", e)
+            }
+        }, 1, 1, TimeUnit.SECONDS)
+    }
+
+    private fun watch() {
+        if (stopped || !streaming) return
+        val now = System.currentTimeMillis()
+        val f = frames
+        if (f != lastFrames) {
+            lastFrames = f
+            lastChange = now
+            restarts = 0
+            nextRestartAt = 0
+            return
+        }
+        // (the PS5 says it can't stream what it shows: wait longer, it may come back by itself)
+        val stall = if (cantDisplay) STALL_CANT_DISPLAY_MS else STALL_MS
+        if (now - lastChange < stall || now < nextRestartAt) return
+        restarts++
+        // (again and again only if it doesn't help: 0, 10, 20 … at most 60 s apart)
+        nextRestartAt = now + minOf(60_000L, 10_000L * (restarts - 1))
+        Log.i(TAG, "no picture for ${now - lastChange} ms: opening the session again ($restarts)")
+        streaming = false
+        synchronized(this) {             // (not while the stats poller reads the old session)
+            val old = session
+            session = null
+            if (old != null) {
+                try {
+                    old.stop()
+                    old.dispose()
+                } catch (e: Throwable) {
+                    Log.w(TAG, "restart stop", e)
+                }
+            }
+        }
+        if (stopped) return
+        cantDisplay = false
+        lastChange = System.currentTimeMillis()
+        openSession(first = false)
     }
 
     /** The stream line's numbers from chiaki's decoder, once a second. */
@@ -119,7 +216,7 @@ class PsStream(
         poller = p
         p.scheduleWithFixedDelay({
             try {
-                val v = s.videoStats() ?: return@scheduleWithFixedDelay
+                val v = synchronized(this) { session?.videoStats() } ?: return@scheduleWithFixedDelay
                 st.received = v[0]
                 st.bytes = v[1]
                 st.lost = v[2]
@@ -128,7 +225,7 @@ class PsStream(
                 st.decodeUs = v[5]
                 st.decodeCount = v[6]
                 st.keyframes = v[7]
-                if (st.decoder.isEmpty()) st.decoder = s.decoderName()
+                if (st.decoder.isEmpty()) st.decoder = synchronized(this) { session?.decoderName() }.orEmpty()
             } catch (e: Throwable) {
                 Log.w(TAG, "stats", e)
             }
@@ -140,13 +237,18 @@ class PsStream(
     }
 
     fun stop() {
+        stopped = true
+        watchdog?.shutdownNow()
+        watchdog = null
         poller?.shutdownNow()
         poller = null
-        val s = session
-        session = null
-        if (s != null) {
-            s.stop()
-            s.dispose()
+        synchronized(this) {
+            val s = session
+            session = null
+            if (s != null) {
+                s.stop()
+                s.dispose()
+            }
         }
         gl?.stop()
         gl = null
@@ -154,6 +256,8 @@ class PsStream(
 
     companion object {
         private const val TAG = "PsStream"
+        private const val STALL_MS = 4_000L
+        private const val STALL_CANT_DISPLAY_MS = 12_000L
 
         /**
          * The video profile chiaki asks the PS5 for: the resolution's preset, at the options' frame rate,
