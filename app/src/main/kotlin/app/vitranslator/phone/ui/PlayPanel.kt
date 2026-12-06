@@ -118,7 +118,7 @@ class PlayPanel(h: Host) : Panel(h) {
             contentDescription = T("Game profile")
             setOnClickListener { h.go("profile") }
         }
-        add(k.row(logo, k.grow(k.text("VI Translator", k.base + 4f, k.text, k.heavy)), profileChip, gap = 12).apply {
+        add(k.row(logo, k.grow(k.text("گامالوپ", k.base + 4f, k.text, k.heavy)), profileChip, gap = 12).apply {
             setPadding(0, k.dp(10), 0, k.dp(2))
         })
 
@@ -396,7 +396,8 @@ class PlayPanel(h: Host) : Panel(h) {
         }
         glance.addView(glanceLine(R.drawable.ic_source, T("Picture source"), source + if (sourceNote.isEmpty()) "" else " · $sourceNote") { h.go("source") })
         val lang = langs.firstOrNull { it.code == cfg.str("target_lang", "ar") }
-        val engine = Schema.engineName(cfg.str("engine", "local"))
+        // GAMALOOP: the "local" service is the site's subtitle memory and AI (Gamaloop.translator)
+        val engine = if (cfg.str("engine", "local") == "local") "حافظه‌ی سایت + هوش مصنوعی گامالوپ" else Schema.engineName(cfg.str("engine", "local"))
         glance.addView(glanceLine(R.drawable.ic_translator, T("Language"), (lang?.name ?: cfg.str("target_lang")) + " · " + engine) { h.go("translator") })
         val areas = cfg.areas()
         val names = (0 until areas.length()).map { areas.getJSONObject(it) }.filter { it.optBoolean("enabled", true) && !it.optBoolean("unlisted") }.joinToString(", ") { it.optString("name") }

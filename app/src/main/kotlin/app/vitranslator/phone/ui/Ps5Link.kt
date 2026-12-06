@@ -73,7 +73,7 @@ class Ps5Link(private val h: Host, private val redraw: () -> Unit) {
         // (where the player is in the three steps, at a glance)
         val d1 = accountOk && !editingAccount
         val d2 = addressOk && !editingAddress
-        into.addView(stepper(listOf(T("Sign in to PSN") to d1, T("Find your PS5") to d2, T("Enter the PIN from the PS5") to false)))
+        into.addView(stepper(listOf("حساب PSN" to d1, T("Find your PS5") to d2, T("Enter the PIN from the PS5") to false)))
         into.addView(step(1, "حساب PSN (فقط Online ID)", accountOk && !editingAccount, true, signInStep(accountOk)))
         into.addView(step(2, T("Find your PS5"), addressOk && !editingAddress, accountOk && !editingAccount, findStep(addressOk)))
         into.addView(step(3, T("Enter the PIN from the PS5"), false, addressOk && accountOk && !editingAddress && !editingAccount, pinStep()))

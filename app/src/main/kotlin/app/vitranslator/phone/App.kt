@@ -18,6 +18,13 @@ class App : Application() {
             core.updateConfig("""{"engine":"local","target_lang":"fa","shared_translations":false}""")
             // (light, as gamaloop.com, on the first start; the player can switch to dark after)
             val p = getSharedPreferences("gamaloop", MODE_PRIVATE)
+            // (once, also on installs from before: the interface in Persian, and a subtitle kept up a little
+            // longer after the English goes — the site's AI answers in a second or two, so a short line would
+            // otherwise flash by; the player can change both in the settings afterwards)
+            if (!p.getBoolean("fa_timing_set", false)) {
+                core.updateConfig("""{"ui_lang":"fa","timing_custom":true,"interval_ms":200,"stable_ms":80,"clear_after_ms":1500}""")
+                p.edit().putBoolean("fa_timing_set", true).apply()
+            }
             if (!p.getBoolean("theme_set", false)) {
                 core.updateConfig("""{"theme":"light"}""")
                 p.edit().putBoolean("theme_set", true).apply()
