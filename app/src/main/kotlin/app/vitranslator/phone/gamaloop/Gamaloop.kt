@@ -256,6 +256,9 @@ object Gamaloop {
             val key = normalize(text)
             if (key.isEmpty()) return DeviceTranslation("", null)
             memory[key]?.let { return DeviceTranslation(it, null) }
+            // (0 ms, no AI: a line that is one game term, or a line the memory has under a slightly different OCR read)
+            term(text)?.let { return DeviceTranslation(it, null) }
+            nearest(key)?.let { return DeviceTranslation(it, null) }
             if (code().isEmpty()) return DeviceTranslation("", "کد فعال‌سازی گامالوپ وارد نشده است (مترجم › سرویس).")
             aiBlocked?.let { (until, why) -> if (System.currentTimeMillis() < until) return DeviceTranslation("", why) }
             return try {
@@ -278,6 +281,63 @@ object Gamaloop {
                 DeviceTranslation("", "اتصال به هوش مصنوعی سایت نشد: ${e.javaClass.simpleName}")
             }
         }
+    }
+
+    // ------------------------------------------------------------------ instant answers (no AI, no delay)
+
+    /** Whole-line game terms (the desktop app's gta_terms.TERMS_FA): "Easter Eggs", "WASTED", "Let's go!"… */
+    private val terms: Map<String, String> = listOf(
+        "easter egg" to "ایستر اِگ", "easter eggs" to "ایستر اِگ‌ها", "wasted" to "مُردی", "busted" to "دستگیر شدی",
+        "mission passed" to "مأموریت انجام شد", "mission failed" to "مأموریت شکست خورد", "wanted level" to "سطح تحت تعقیب",
+        "lose the cops" to "پلیس‌ها رو گم کن", "get in the car" to "سوار ماشین شو", "checkpoint" to "ایست بازرسی",
+        "destination" to "مقصد", "waypoint" to "نقطه‌ی مسیر", "objective" to "هدف",
+        "come on" to "یالا", "let's go" to "بریم", "hurry up" to "عجله کن", "watch out" to "مواظب باش", "shut up" to "خفه شو",
+        "calm down" to "آروم باش", "take it easy" to "آروم باش", "get down" to "بخواب رو زمین", "freeze" to "تکون نخور",
+        "copy that" to "دریافت شد", "you got it" to "حله", "see ya" to "می‌بینمت", "follow me" to "دنبالم بیا",
+        "dude" to "داداش", "man" to "داداش", "bro" to "داداش", "homie" to "رفیق", "buddy" to "رفیق", "sir" to "قربان",
+        "boss" to "رئیس", "honey" to "عزیزم", "baby" to "عزیزم", "partner" to "شریک",
+    ).toMap()
+    private val termNorm = Regex("""[^a-z0-9' ]+""")
+
+    private fun term(text: String): String? {
+        val k = termNorm.replace(text.lowercase(), " ").replace(Regex("\\s+"), " ").trim()
+        val fa = terms[k] ?: return null
+        val end = text.trimEnd().lastOrNull()
+        return when (end) { '!' -> "$fa!"; '?' -> "$fa؟"; else -> fa }
+    }
+
+    /** The memory's line that is this one read with an OCR slip or two (≥ 90 % the same); null if none. */
+    private fun nearest(key: String): String? {
+        val n = key.length
+        if (n < 10) return null
+        val slack = maxOf(2, n / 10)
+        var best: String? = null
+        var bestD = Int.MAX_VALUE
+        for ((k, v) in memory) {
+            if (kotlin.math.abs(k.length - n) > slack) continue
+            val d = distance(key, k, minOf(bestD - 1, slack))
+            if (d < bestD) { bestD = d; best = v }
+        }
+        return best?.takeIf { 1.0 - bestD.toDouble() / n >= 0.9 }
+    }
+
+    /** Levenshtein distance, given up (returns max+1) once it is over [max]. */
+    private fun distance(a: String, b: String, max: Int): Int {
+        if (max < 0) return Int.MAX_VALUE
+        var prev = IntArray(b.length + 1) { it }
+        var cur = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            cur[0] = i
+            var rowMin = cur[0]
+            for (j in 1..b.length) {
+                val c = if (a[i - 1] == b[j - 1]) 0 else 1
+                cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + c)
+                if (cur[j] < rowMin) rowMin = cur[j]
+            }
+            if (rowMin > max) return max + 1
+            val t = prev; prev = cur; cur = t
+        }
+        return prev[b.length]
     }
 
     private class AiRefused(val status: Int, message: String) : Exception(message)
