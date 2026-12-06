@@ -93,8 +93,9 @@ android {
 
     packaging {
         jniLibs {
-            // (the native libraries are extracted, so a PS5 session can load them from a service)
-            useLegacyPackaging = false
+            // GAMALOOP: compressed in the APK (about half the download) and extracted when installed, so a
+            // PS5 session's service still loads them from the app's own library folder
+            useLegacyPackaging = true
         }
     }
 
@@ -111,8 +112,7 @@ android {
 dependencies {
     // on-device text recognition, Latin script, bundled in the APK (no download from Play services)
     implementation("com.google.mlkit:text-recognition:16.0.1")
-    // on-device translation (the free offline translator): its language models download on first use
-    implementation("com.google.mlkit:translate:17.0.3")
+    // (GAMALOOP: no ML Kit translator — the site's memory and AI translate; 16 MB less per phone)
     // the shared core's UniFFI bindings (app.vitranslator.core) call its library through JNA
     implementation("net.java.dev.jna:jna:5.17.0@aar")
     // Xbox Remote Play: WebRTC (Google's libwebrtc, prebuilt), the stream Microsoft's own player uses

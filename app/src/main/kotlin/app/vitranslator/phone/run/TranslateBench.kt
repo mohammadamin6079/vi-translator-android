@@ -7,7 +7,7 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Debug builds only: ML Kit's translation of a list of lines, timed (to compare with the desktop's
+ * Debug builds only: the GAMALOOP translator's output for a list of lines, timed (to compare with the desktop's
  * offline model). Reads <files>/bench.json ([{"en": …}]), writes bench-out.json
  * ([{"en", "out", "ms"}]); `adb shell am start … --es bench_translate ar`.
  */
@@ -17,15 +17,13 @@ object TranslateBench {
             try {
                 val dir = ctx.filesDir
                 val rows = JSONArray(File(dir, "bench.json").readText())
-                val t0 = System.nanoTime()
-                MlTranslate.download(lang)
-                Log.i(TAG, "model ready in ${(System.nanoTime() - t0) / 1_000_000} ms")
-                MlTranslate.translate(lang, "Warm up.")
+                // GAMALOOP: the site's memory and AI (Gamaloop.translator), not ML Kit's translator
+                val tr = app.vitranslator.phone.gamaloop.Gamaloop.translator
                 val out = JSONArray()
                 for (i in 0 until rows.length()) {
                     val en = rows.getJSONObject(i).getString("en")
                     val t = System.nanoTime()
-                    val o = MlTranslate.translate(lang, en)
+                    val o = tr.translate(en, lang).text
                     out.put(JSONObject().put("en", en).put("out", o).put("ms", (System.nanoTime() - t) / 1_000_000.0))
                 }
                 File(dir, "bench-out.json").writeText(out.toString(1))
