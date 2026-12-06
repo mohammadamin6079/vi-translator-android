@@ -221,6 +221,34 @@ class PlayPanel(h: Host) : Panel(h) {
         add(k.box(14, head, k.gap(6), log).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(12) } })
     }
 
+    /**
+     * GAMALOOP: with the phone's screen off the translating goes on only if Android doesn't put the app to
+     * sleep: while battery optimisation is on for it, the note says so and a tap on it asks to turn it off.
+     */
+    private fun batteryNote(): String {
+        val pm = h.act.getSystemService(android.os.PowerManager::class.java)
+        val free = pm?.isIgnoringBatteryOptimizations(h.act.packageName) ?: true
+        if (free) {
+            startNote.setOnClickListener(null)
+            startNote.isClickable = false
+            return "\n✓ صرفه‌جویی باتری برای گامالوپ خاموش است: با صفحه‌ی خاموش هم کار می‌کند."
+        }
+        startNote.setOnClickListener {
+            try {
+                @android.annotation.SuppressLint("BatteryLife")
+                val i = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    .setData(android.net.Uri.parse("package:" + h.act.packageName))
+                h.act.startActivity(i)
+            } catch (e: Exception) {
+                try {
+                    h.act.startActivity(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                } catch (_: Exception) {
+                }
+            }
+        }
+        return "\n⚠ صرفه‌جویی باتری برای گامالوپ روشن است؛ با صفحه‌ی خاموش ممکن است ترجمه بخوابد. اینجا را بزنید تا خاموش شود."
+    }
+
     /** A quick switch as a card: its icon, its switch, its name, and whether it is on. */
     private fun toggleCard(icon: Int, name: String, on: Boolean, changed: (Boolean) -> Unit): View {
         val state = k.text(T(if (on) "Turned on" else "Turned off"), k.base - 1.5f, k.muted)
@@ -287,7 +315,7 @@ class PlayPanel(h: Host) : Panel(h) {
         startNote.text = when {
             console == "xbox" && Prefs(h.act).xboxWebPlayer -> T("Xbox: Microsoft's Remote Play player opens; keep the phone's screen on while playing.")
             console == "xbox" -> T("Keep VI Translator open while playing (with an Xbox the screen can be off).")
-            console == "ps5" -> T("Keep VI Translator open while playing (with a PS5 the screen can be off).")
+            console == "ps5" -> T("Keep VI Translator open while playing (with a PS5 the screen can be off).") + batteryNote()
             console == "card" -> T("Keep the capture card plugged into the phone while playing (the screen can be off).")
             else -> T("Choose your console in Source first.")
         }
