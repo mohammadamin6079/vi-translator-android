@@ -95,11 +95,11 @@ class Prefs(ctx: Context) {
 
     /** the English line shown above each translation there */
     var liveEnglish: Boolean
-        get() = p.getBoolean("live_english", true)
+        get() = p.getBoolean("live_english", false)
         set(v) = p.edit().putBoolean("live_english", v).apply()
 
     /** "auto" (turns with the phone), "portrait" or "landscape" */
     var liveRotation: String
-        get() = p.getString("live_rotation", "auto") ?: "auto"
+        get() = p.getString("live_rotation", "landscape") ?: "landscape"
         set(v) = p.edit().putString("live_rotation", v).apply()
 }

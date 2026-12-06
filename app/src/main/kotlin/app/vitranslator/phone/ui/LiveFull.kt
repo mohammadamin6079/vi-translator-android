@@ -15,20 +15,19 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import app.vitranslator.phone.Prefs
-import app.vitranslator.phone.R
 import app.vitranslator.phone.core.Line
+import app.vitranslator.phone.run.Live
 
 /**
- * The live translations full screen, to read them on the phone like a second screen: the newest at
- * the bottom in large text (the ones before it dimmer above), in portrait or landscape. A bar on top:
- * smaller / larger text (kept), the English line on or off (kept), how it turns (with the phone, or
- * held in portrait or landscape: kept), and close. The screen stays on while it is open.
+ * GAMALOOP: the "subtitles only" full screen, to read the game's Persian on the phone like a second screen
+ * while playing on the TV. Black, quiet, one thing at a time: the line now in large text in the middle, the
+ * one before it smaller and dimmer above it; a new line fades in. Around it, small and dim: turn (↕), the
+ * menu (☰: text size, the English), close (✕); ‹ › go back through the lines said (a new line, or ten seconds,
+ * returns to the newest). At the bottom, one quiet status line: connected, reading, how many lines.
  *
- * [source] gives the lines to show, oldest first (the Play tab's list, after its clear); [update]
- * is called by the Play tab when lines change.
+ * [source] gives the lines to show, oldest first; [update] is called when lines change.
  */
 class LiveFull(
     private val act: Activity,
@@ -38,68 +37,74 @@ class LiveFull(
 ) {
     private val prefs = Prefs(act)
     private val dialog = Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-    private val list = LinearLayout(act).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.BOTTOM
-    }
-    private val scroll = ScrollView(act).apply {
-        isFillViewport = true
-        isVerticalScrollBarEnabled = false
-        addView(list, FrameLayout.LayoutParams(-1, -2))
-    }
-    private val sizeLabel = TextView(act)
-    private val englishButton: TextView
-    private val rotateButton: TextView
     private val before = act.requestedOrientation
+    private val font = k.font("Tajawal-Bold.ttf")      // (Vazirmatn in GAMALOOP: see Kit.font)
+    private val fontLight = k.font("Tajawal-Regular.ttf")
 
-    /** the newest line's id when last drawn (only scrolls to the bottom when one was added) */
+    private val prev = text(0xff8c8c8c.toInt(), light = true)
+    private val now = text(Color.WHITE, light = false)
+    private val english = text(0xff9a9a9a.toInt(), light = true).apply { textDirection = View.TEXT_DIRECTION_LTR }
+    private val status = TextView(act).apply {
+        setTextColor(0xff6f6f6f.toInt())
+        textSize = 11f
+        typeface = fontLight
+        gravity = Gravity.CENTER
+    }
+    private val menu = LinearLayout(act)
+    private val chrome = mutableListOf<View>()
+
+    /** the newest line's id when last drawn; -1: nothing yet */
     private var newest = -1L
+    /** browsing back: how many lines back from the newest (0 = live) */
+    private var back = 0
+    private val toLive = Runnable { back = 0; draw(animate = true) }
+    private val dim = Runnable { chrome.forEach { it.animate().alpha(0.25f).setDuration(400) } }
+    private val watcher = object : Live.Watcher {
+        override fun changed() = draw(animate = false)
+    }
 
     var onClose: (() -> Unit)? = null
 
     init {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        englishButton = pill("EN") {
-            prefs.liveEnglish = !prefs.liveEnglish
-            styleEnglish()
-            draw(force = true)
+        val center = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(k.dp(36), 0, k.dp(36), 0)
+            addView(prev, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = k.dp(18) })
+            addView(now, LinearLayout.LayoutParams(-1, -2))
+            addView(english, LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(10) })
         }
-        rotateButton = pill("") {
-            prefs.liveRotation = when (prefs.liveRotation) {
-                "auto" -> "portrait"
-                "portrait" -> "landscape"
-                else -> "auto"
-            }
-            orient()
-        }
-        val bar = LinearLayout(act).apply {
+        val rotate = icon("↕") { turn() }
+        val menuBtn = icon("☰") { toggleMenu() }
+        val close = icon("✕") { dialog.dismiss() }
+        val left = icon("‹") { browse(if (rtl) -1 else 1) }
+        val right = icon("›") { browse(if (rtl) 1 else -1) }
+        menu.apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(k.dp(10), k.dp(8), k.dp(10), k.dp(8))
-            setBackgroundColor(0xcc000000.toInt())
-            addView(pill("A−", T("Smaller text")) { resize(-SIZE_STEP) })
-            addView(sizeLabel.apply {
-                setTextColor(0xffbdb3cc.toInt())
-                textSize = k.base - 2f
-                typeface = k.bold
-                gravity = Gravity.CENTER
-                minWidth = k.dp(36)
-            })
-            addView(pill("A+", T("Larger text")) { resize(SIZE_STEP) })
-            addView(gap())
-            addView(englishButton)
-            addView(gap())
-            addView(rotateButton)
-            addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))
-            addView(k.iconButton(R.drawable.ic_close, T("Close")) { dialog.dismiss() }.apply {
-                setImageDrawable(k.tinted(R.drawable.ic_close, Color.WHITE, 22))
-                background = k.round(0x33ffffff, 999)
-            })
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            background = k.round(0xcc1a1a1a.toInt(), 999)
+            setPadding(k.dp(8), k.dp(4), k.dp(8), k.dp(4))
+            addView(pill("A−") { resize(-SIZE_STEP) })
+            addView(pill("A+") { resize(SIZE_STEP) })
+            addView(pill("EN") { prefs.liveEnglish = !prefs.liveEnglish; draw(animate = false) })
         }
+        chrome += listOf(rotate, menuBtn, close, left, right)
         val root = FrameLayout(act).apply {
             setBackgroundColor(Color.BLACK)
-            addView(scroll, FrameLayout.LayoutParams(-1, -1).apply { topMargin = k.dp(64) })
-            addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            addView(center, FrameLayout.LayoutParams(-1, -1))
+            addView(rotate, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.LEFT))
+            addView(menuBtn, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+            addView(menu, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = k.dp(64) })
+            addView(close, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT))
+            addView(left, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.LEFT))
+            addView(right, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.RIGHT))
+            addView(status, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = k.dp(14) })
+            // (a tap anywhere shows the buttons again; they dim by themselves)
+            setOnClickListener { wake() }
+            setPadding(k.dp(6), k.dp(6), k.dp(6), 0)
         }
         dialog.setContentView(root)
         dialog.window?.apply {
@@ -109,98 +114,129 @@ class LiveFull(
         }
         dialog.setOnShowListener { hideSystemBars() }
         dialog.setOnDismissListener {
+            Live.unwatch(watcher)
+            now.removeCallbacks(toLive)
+            now.removeCallbacks(dim)
             act.requestedOrientation = before
             onClose?.invoke()
         }
-        styleEnglish()
-        showSize()
     }
 
     fun show() {
         orient()
-        draw(force = true)
+        Live.watch(watcher)
+        draw(animate = false)
         dialog.show()
+        wake()
     }
 
     /** New or changed lines (the Play tab calls it). */
-    fun update() = draw(force = false)
+    fun update() = draw(animate = true)
 
-    private fun draw(force: Boolean) {
-        val ls = source().takeLast(MAX_LINES)
-        val last = ls.lastOrNull()?.id ?: 0L
-        list.removeAllViews()
-        if (ls.isEmpty()) {
-            list.addView(TextView(act).apply {
-                text = T("Translations appear here as the game shows text.")
-                setTextColor(0xff8f84a3.toInt())
-                textSize = k.base + 1f
-                gravity = Gravity.CENTER
-                setPadding(k.dp(24), k.dp(24), k.dp(24), k.dp(24))
-            }, LinearLayout.LayoutParams(-1, -2))
-        }
-        val size = prefs.liveTextSize
-        ls.forEachIndexed { i, l ->
-            val latest = i == ls.size - 1
-            list.addView(lineView(l, size, latest), LinearLayout.LayoutParams(-1, -2))
-        }
-        // (stays where the user scrolled, unless a line was added or the look changed)
-        if (force || last != newest) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+    private fun draw(animate: Boolean) {
+        val ls = source().takeLast(MAX_LINES).filter { it.translated.isNotBlank() || it.original.isNotBlank() }
+        val last = ls.lastOrNull()?.id ?: -1L
+        if (last != newest && newest != -1L) back = 0            // (a new line: back to live)
+        val fresh = last != newest
         newest = last
+        val size = prefs.liveTextSize
+        now.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+        prev.setTextSize(TypedValue.COMPLEX_UNIT_SP, size * 0.62f)
+        english.setTextSize(TypedValue.COMPLEX_UNIT_SP, (size * 0.45f).coerceAtLeast(12f))
+        if (ls.isEmpty()) {
+            prev.text = ""
+            english.visibility = View.GONE
+            val (head, body) = when (Live.state) {
+                Live.State.READING -> "وصل شد ✓" to "بازی را روی تلویزیون ادامه دهید. هر وقت شخصیت‌ها حرف بزنند، زیرنویس فارسی همین‌جا می‌آید. زیرنویس (Subtitles) بازی باید روشن باشد."
+                Live.State.STARTING, Live.State.CONNECTING -> "در حال وصل شدن…" to "چند لحظه صبر کنید؛ کنسول باید روشن و روی همان وای‌فای باشد."
+                else -> "ترجمه خاموش است" to "این صفحه را ببندید و «شروع ترجمه» را بزنید."
+            }
+            prev.text = ""
+            now.text = head
+            now.setTextSize(TypedValue.COMPLEX_UNIT_SP, size * 0.9f)
+            prev.visibility = View.GONE
+            english.text = body
+            english.textDirection = View.TEXT_DIRECTION_RTL
+            english.setTextColor(0xffd0d0d0.toInt())
+            english.setTextSize(TypedValue.COMPLEX_UNIT_SP, (size * 0.6f).coerceAtLeast(15f))
+            english.visibility = View.VISIBLE
+        } else {
+            back = back.coerceIn(0, ls.size - 1)
+            val i = ls.size - 1 - back
+            val cur = ls[i]
+            val before = ls.getOrNull(i - 1)
+            prev.visibility = if (before != null) View.VISIBLE else View.GONE
+            prev.text = before?.translated?.ifBlank { before.original }.orEmpty()
+            now.text = cur.translated.ifBlank { "…" }
+            english.textDirection = View.TEXT_DIRECTION_LTR
+            english.setTextColor(0xff9a9a9a.toInt())
+            english.text = cur.original
+            english.visibility = if (prefs.liveEnglish && cur.original.isNotBlank()) View.VISIBLE else View.GONE
+            if (animate && fresh && back == 0) {
+                now.alpha = 0f
+                now.translationY = k.dp(8).toFloat()
+                now.animate().alpha(1f).translationY(0f).setDuration(180).start()
+            }
+        }
+        status.text = statusText(ls.size)
     }
 
-    private fun lineView(l: Line, size: Float, latest: Boolean): View {
-        val col = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(k.dp(20), k.dp(12), k.dp(20), k.dp(12))
-            alpha = if (latest) 1f else 0.55f
+    private fun statusText(n: Int): String {
+        val st = when (Live.state) {
+            Live.State.READING -> if (Live.cantDisplay) "وصل است · کنسول این صفحه را نشان نمی‌دهد" else "وصل است · در حال خواندن"
+            Live.State.STARTING, Live.State.CONNECTING -> "در حال وصل شدن"
+            Live.State.FAILED -> "قطع شد" + (Live.detail?.let { " ($it)" } ?: "")
+            Live.State.ENDED -> "متوقف شد"
+            Live.State.IDLE -> "ترجمه خاموش است"
         }
-        if (prefs.liveEnglish && l.original.isNotBlank()) col.addView(TextView(act).apply {
-            text = l.original
-            setTextColor(0xff9a90ad.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, (size * 0.5f).coerceAtLeast(13f))
-            textDirection = View.TEXT_DIRECTION_LTR
-            textAlignment = if (rtl) View.TEXT_ALIGNMENT_VIEW_END else View.TEXT_ALIGNMENT_VIEW_START
-        })
-        col.addView(TextView(act).apply {
-            text = l.translated.ifEmpty { "…" }
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
-            typeface = if (rtl) k.font("Tajawal-Bold.ttf") else k.bold
-            setLineSpacing(0f, 1.2f)
-            textDirection = if (rtl) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
-        })
-        return col
+        val pos = if (back > 0) " · جمله‌ی قبلی ($back)" else ""
+        return "$st · $n جمله$pos"
+    }
+
+    /** ‹ ›: one line further back (+1) or forward (−1); live again by itself after ten seconds. */
+    private fun browse(by: Int) {
+        back = (back + by).coerceAtLeast(0)
+        draw(animate = false)
+        now.removeCallbacks(toLive)
+        if (back > 0) now.postDelayed(toLive, 10_000)
+        wake()
+    }
+
+    private fun toggleMenu() {
+        menu.visibility = if (menu.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        wake()
+    }
+
+    private fun wake() {
+        chrome.forEach { it.animate().cancel(); it.alpha = 0.8f }
+        now.removeCallbacks(dim)
+        now.postDelayed(dim, 3500)
     }
 
     private fun resize(by: Float) {
         prefs.liveTextSize = (prefs.liveTextSize + by).coerceIn(MIN_SIZE, MAX_SIZE)
-        showSize()
-        draw(force = true)
+        draw(animate = false)
+        wake()
     }
 
-    private fun showSize() {
-        sizeLabel.text = prefs.liveTextSize.toInt().toString()
-    }
-
-    private fun styleEnglish() {
-        val on = prefs.liveEnglish
-        englishButton.background = if (on) k.sunset(999) else k.round(0x33ffffff, 999)
-        englishButton.contentDescription = T("Show the English")
-    }
-
-    /** How it turns, as chosen: with the phone (even with auto-rotate off), or held. */
-    private fun orient() {
-        val (orientation, label) = when (prefs.liveRotation) {
-            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT to T("Portrait")
-            "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE to T("Landscape")
-            else -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR to T("Auto-rotate")
+    private fun turn() {
+        prefs.liveRotation = when (prefs.liveRotation) {
+            "auto" -> "landscape"
+            "landscape" -> "portrait"
+            else -> "auto"
         }
-        act.requestedOrientation = orientation
-        rotateButton.text = "⟳  $label"
-        rotateButton.contentDescription = label
+        orient()
+        wake()
     }
 
-    /** All the screen for the text: the status and navigation bars hidden (a swipe shows them). */
+    private fun orient() {
+        act.requestedOrientation = when (prefs.liveRotation) {
+            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        }
+    }
+
     private fun hideSystemBars() {
         val w = dialog.window ?: return
         if (Build.VERSION.SDK_INT >= 30) {
@@ -215,30 +251,45 @@ class LiveFull(
         }
     }
 
-    private fun pill(s: String, desc: String? = null, click: () -> Unit) = TextView(act).apply {
-        text = s
-        setTextColor(Color.WHITE)
-        textSize = k.base
-        typeface = k.bold
+    private fun text(color: Int, light: Boolean) = TextView(act).apply {
+        setTextColor(color)
+        typeface = if (light) fontLight else font
         gravity = Gravity.CENTER
-        minWidth = k.dp(k.touch)
-        minHeight = k.dp(k.touch)
-        setPadding(k.dp(14), 0, k.dp(14), 0)
-        background = k.round(0x33ffffff, 999)
-        textDirection = View.TEXT_DIRECTION_LTR
-        if (desc != null) contentDescription = desc
-        isClickable = true
-        setOnClickListener { click() }
-        k.pressFeedback(this)
+        setLineSpacing(0f, 1.25f)
+        textDirection = if (rtl) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
     }
 
-    private fun gap() = View(act).apply { layoutParams = LinearLayout.LayoutParams(k.dp(8), 1) }
+    private fun icon(s: String, click: () -> Unit) = TextView(act).apply {
+        text = s
+        setTextColor(0xffbdbdbd.toInt())
+        textSize = 26f
+        gravity = Gravity.CENTER
+        minWidth = k.dp(56)
+        minHeight = k.dp(56)
+        alpha = 0.8f
+        textDirection = View.TEXT_DIRECTION_LTR
+        isClickable = true
+        setOnClickListener { click() }
+    }
+
+    private fun pill(s: String, click: () -> Unit) = TextView(act).apply {
+        text = s
+        setTextColor(Color.WHITE)
+        textSize = 15f
+        typeface = font
+        gravity = Gravity.CENTER
+        minWidth = k.dp(52)
+        minHeight = k.dp(44)
+        textDirection = View.TEXT_DIRECTION_LTR
+        isClickable = true
+        setOnClickListener { click() }
+    }
 
     companion object {
         const val MIN_SIZE = 16f
         const val MAX_SIZE = 72f
         const val SIZE_STEP = 4f
-        /** at most this many lines on screen (the newest) */
+        /** at most this many lines kept to go back through */
         const val MAX_LINES = 30
     }
 }
