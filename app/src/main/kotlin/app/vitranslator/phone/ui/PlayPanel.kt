@@ -249,6 +249,26 @@ class PlayPanel(h: Host) : Panel(h) {
         return "\n⚠ صرفه‌جویی باتری برای گامالوپ روشن است؛ با صفحه‌ی خاموش ممکن است ترجمه بخوابد. اینجا را بزنید تا خاموش شود."
     }
 
+    /**
+     * GAMALOOP: before starting with a PS5, the network as Remote Play needs it: on the home Wi-Fi (or a
+     * hotspot), and no VPN (a VPN sends the picture the long way round, or not at all).
+     */
+    private fun netNote(): String {
+        val cm = h.act.getSystemService(android.net.ConnectivityManager::class.java) ?: return ""
+        val caps = try {
+            cm.getNetworkCapabilities(cm.activeNetwork)
+        } catch (_: Exception) {
+            null
+        }
+        val wifi = caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true ||
+            caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) == true
+        val vpn = caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+        val sb = StringBuilder()
+        sb.append(if (wifi) "\n✓ گوشی به وای‌فای وصل است." else "\n⚠ گوشی به وای‌فای وصل نیست؛ گوشی و PS5 باید روی یک وای‌فای باشند (اگر PS5 به هات‌اسپات همین گوشی وصل است، اشکالی ندارد).")
+        sb.append(if (vpn) "\n⚠ VPN روشن است؛ برای تصویر PS5 خاموشش کنید." else "\n✓ VPN خاموش است.")
+        return sb.toString()
+    }
+
     /** A quick switch as a card: its icon, its switch, its name, and whether it is on. */
     private fun toggleCard(icon: Int, name: String, on: Boolean, changed: (Boolean) -> Unit): View {
         val state = k.text(T(if (on) "Turned on" else "Turned off"), k.base - 1.5f, k.muted)
@@ -315,7 +335,7 @@ class PlayPanel(h: Host) : Panel(h) {
         startNote.text = when {
             console == "xbox" && Prefs(h.act).xboxWebPlayer -> T("Xbox: Microsoft's Remote Play player opens; keep the phone's screen on while playing.")
             console == "xbox" -> T("Keep VI Translator open while playing (with an Xbox the screen can be off).")
-            console == "ps5" -> T("Keep VI Translator open while playing (with a PS5 the screen can be off).") + batteryNote()
+            console == "ps5" -> T("Keep VI Translator open while playing (with a PS5 the screen can be off).") + netNote() + batteryNote()
             console == "card" -> T("Keep the capture card plugged into the phone while playing (the screen can be off).")
             else -> T("Choose your console in Source first.")
         }

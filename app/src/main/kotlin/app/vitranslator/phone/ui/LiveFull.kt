@@ -5,6 +5,10 @@ import android.app.Dialog
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Build
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -166,8 +170,8 @@ class LiveFull(
             val cur = ls[i]
             val before = ls.getOrNull(i - 1)
             prev.visibility = if (before != null) View.VISIBLE else View.GONE
-            prev.text = before?.translated?.ifBlank { before.original }.orEmpty()
-            now.text = cur.translated.ifBlank { "…" }
+            prev.text = speakers(before?.translated?.ifBlank { before.original }.orEmpty(), dim = true)
+            now.text = speakers(cur.translated.ifBlank { "…" }, dim = false)
             english.textDirection = View.TEXT_DIRECTION_LTR
             english.setTextColor(0xff9a9a9a.toInt())
             english.text = cur.original
@@ -179,6 +183,30 @@ class LiveFull(
             }
         }
         status.text = statusText(ls.size)
+    }
+
+    /**
+     * The speaker's name at the start of a line ("لوسیا: …", the game's Speaker Names) in its own colour, a
+     * little smaller: each character always the same colour, so who is talking shows at a glance.
+     */
+    private fun speakers(text: String, dim: Boolean): CharSequence {
+        val out = SpannableStringBuilder()
+        text.split('\n').forEachIndexed { n, line ->
+            if (n > 0) out.append('\n')
+            val m = LABEL.find(line)
+            val name = m?.groupValues?.get(1)?.trim()
+            if (m == null || name.isNullOrEmpty() || name.any { it.isDigit() } || name.split(' ').size > 3) {
+                out.append(line)
+                return@forEachIndexed
+            }
+            val start = out.length
+            out.append(name).append(": ")
+            val color = PALETTE[Math.floorMod(name.lowercase().hashCode(), PALETTE.size)]
+            out.setSpan(ForegroundColorSpan(if (dim) (color and 0x00ffffff) or 0x99000000.toInt() else color), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            out.setSpan(RelativeSizeSpan(0.8f), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            out.append(line.substring(m.range.last + 1).trimStart())
+        }
+        return out
     }
 
     private fun statusText(n: Int): String {
@@ -291,5 +319,9 @@ class LiveFull(
         const val SIZE_STEP = 4f
         /** at most this many lines kept to go back through */
         const val MAX_LINES = 30
+        /** a short name and a colon at a line's start (Persian or Latin colon) */
+        private val LABEL = Regex("^\\s*([^:：\\n«»\"]{1,24})\\s*[:：]")
+        /** the speakers' colours: yellow, orange, sky, green, pink, lilac */
+        private val PALETTE = intArrayOf(0xffffd54f.toInt(), 0xffffa94d.toInt(), 0xff6ec6ff.toInt(), 0xff8be28b.toInt(), 0xffff8fc8.toInt(), 0xffc5a3ff.toInt())
     }
 }
