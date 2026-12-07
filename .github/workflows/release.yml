@@ -1,8 +1,9 @@
 # Pushing a tag vX.Y.Z releases version X.Y.Z of the app, attached to a GitHub Release:
-#   vi-translator-android-X.Y.Z.apk   signed APK, installed directly (the app updates itself from these)
-#   vi-translator-android-latest.apk  the same APK: .../releases/latest/download/vi-translator-android-latest.apk
-#                                     always serves the newest one
-#   vi-translator-android-X.Y.Z.aab   signed app bundle for Google Play, the "play" build: no self-update
+#   gamaloop-X.Y.Z.apk        signed APK for every phone, installed directly
+#   gamaloop-X.Y.Z-arm64.apk  the same, much smaller, for arm64 phones (almost all of today's)
+#   gamaloop-latest.apk       the same as the first: .../releases/latest/download/gamaloop-latest.apk
+#                             always serves the newest one
+#   gamaloop-X.Y.Z.aab        signed app bundle for Google Play, the "play" build: no self-update
 #                                     (the key is Play's upload key)
 #
 # The tag must look like v1.2.3 and be newer than the latest release.
@@ -135,15 +136,29 @@ jobs:
           jarsigner -verify "$AAB" | grep -q "^jar verified" || { echo "::error::the app bundle isn't signed"; exit 1; }
           unzip -l "$AAB" | grep -q "base/lib/arm64-v8a/libchiaki-jni.so" || { echo "::error::the app bundle has no PS Remote Play library"; exit 1; }
           mkdir -p out
-          cp "$AAB" "out/vi-translator-android-$VERSION.aab"
-          cp "$APK" "out/vi-translator-android-$VERSION.apk"
-          cp "$APK" "out/vi-translator-android-latest.apk"
+          # GAMALOOP: its own names (not VI Translator's)
+          cp "$AAB" "out/gamaloop-$VERSION.aab"
+          cp "$APK" "out/gamaloop-$VERSION.apk"
+          cp "$APK" "out/gamaloop-latest.apk"
+
+      # GAMALOOP: and a much smaller APK for arm64 phones (almost all of today's), signed with the same key
+      - name: A small APK for arm64 phones
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon assembleGithubRelease -PrequireNative -PonlyArm64 -Pversion="$VERSION"
+          APK=app/build/outputs/apk/github/release/app-github-release.apk
+          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -n1)/apksigner verify "$APK"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libchiaki-jni.so" || { echo "::error::the arm64 APK has no PS Remote Play library"; exit 1; }
+          cp "$APK" "out/gamaloop-$VERSION-arm64.apk"
           rm -f "$ANDROID_KEYSTORE"
           ls -l out
 
       - uses: actions/upload-artifact@v4
         with:
-          name: vi-translator-android
+          name: gamaloop-android
           path: out/*
           if-no-files-found: error
 
@@ -164,4 +179,4 @@ jobs:
           V: ${{ needs.check.outputs.version }}
         run: |
           gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" \
-            --title "VI Translator for Android $V" --generate-notes --verify-tag
+            --title "GAMALOOP Android $V" --generate-notes --verify-tag
