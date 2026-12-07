@@ -18,6 +18,13 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
+  # GAMALOOP: or by hand from the Actions tab (Release › Run workflow, on the gamaloop branch): the
+  # version typed there; the tag vX.Y.Z is made on that commit when the release is created
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, like 1.0.0"
+        required: true
 
 concurrency:
   group: release
@@ -34,8 +41,11 @@ jobs:
     steps:
       - name: Check the tag
         id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           V="${GITHUB_REF_NAME#v}"
+          [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && V="${INPUT_VERSION#v}"
           if ! echo "$V" | grep -Eq '^[0-9]+\.[0-9]{1,2}\.[0-9]{1,2}$'; then
             echo "::error::Tags must look like v1.2.3, minor and patch under 100 (got $GITHUB_REF_NAME)"; exit 1
           fi
@@ -178,5 +188,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           V: ${{ needs.check.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" \
-            --title "GAMALOOP Android $V" --generate-notes --verify-tag
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            gh release create "v$V" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "GAMALOOP Android $V" --generate-notes
+          else
+            gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" \
+              --title "GAMALOOP Android $V" --generate-notes --verify-tag
+          fi
