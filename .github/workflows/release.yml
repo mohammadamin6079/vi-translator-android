@@ -56,7 +56,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           V: ${{ steps.v.outputs.version }}
         run: |
-          CUR=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)
+          # GAMALOOP: a release made by hand on GitHub (Releases › Draft a new release, a new tag vX.Y.Z on the
+          # gamaloop branch, Publish) starts this too: that release, still without files, is filled below
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$V" --jq '.assets | length' 2>/dev/null | grep -qx 0; then
+            echo "release v$V was made by hand: its files are added"; exit 0
+          fi
+          CUR=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
           CUR="${CUR#v}"
           echo "latest release: ${CUR:-none}, tag: $V"
           if [ -n "$CUR" ] && { [ "$CUR" = "$V" ] || [ "$(printf '%s\n%s\n' "$CUR" "$V" | sort -V | tail -n1)" != "$V" ]; }; then
@@ -191,6 +196,10 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             gh release create "v$V" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "GAMALOOP Android $V" --generate-notes
+          elif gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            # (made by hand on GitHub: its files and title added)
+            gh release upload "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "GAMALOOP Android $V"
           else
             gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" \
               --title "GAMALOOP Android $V" --generate-notes --verify-tag
