@@ -19,7 +19,9 @@ import java.util.concurrent.TimeUnit
 /**
  * GAMALOOP: the app's link to the GAMALOOP server (the same one the desktop app uses).
  *
- *  - the activation code (GAMA-…) is the key to everything: subtitles, AI and the ping
+ *  - v1.1: the customer's account (their mobile number) is the key to everything: subtitles, AI and the ping.
+ *    Sign-in: the site's own SMS login (gamaloop.com, the shop app's API) → a signed "assertion" from the
+ *    site → this device's token from the server (GLA-…). Each subtitle line uses the account's credit.
  *  - before translating starts, the game's subtitle memory is downloaded from the site ([prepare])
  *  - each line: the site's memory first, then the site's AI (through the server, with the code: the
  *    customer has no key of their own); the new translations go back to the site in the background
@@ -28,11 +30,11 @@ import java.util.concurrent.TimeUnit
  * The core calls [translator] for every line its own memory doesn't know (its "local" service).
  */
 object Gamaloop {
-    /** The GAMALOOP server. (api.gamaloop.com with HTTPS later: only this line changes.) */
-    const val BASE = "http://94.184.20.71:8787"
+    /** The GAMALOOP server. */
+    const val BASE = "https://api.gamaloop.com"
 
-    /** the code's shape on the server (CODE_RE) */
-    private val CODE_RE = Regex("^GAMA(?:-[A-Z0-9]{4})+(?:-[A-Z0-9]{1,3})?$")
+    /** The site's app API (the shop app's sign-in: mobile, CAPTCHA, SMS code). */
+    const val SITE_API = "https://gamaloop.com/wp-json/gamaloop-app/v1"
 
     private const val TAG = "Gamaloop"
     private lateinit var ctx: Context
@@ -40,52 +42,260 @@ object Gamaloop {
 
     fun init(context: Context) {
         ctx = context.applicationContext
+        // (the site's anti-bot clearance is a cookie: kept for the sign-in requests)
+        if (java.net.CookieHandler.getDefault() == null) java.net.CookieHandler.setDefault(java.net.CookieManager(null, java.net.CookiePolicy.ACCEPT_ALL))
+        prefs.edit().remove("code").apply() // (v1.0's activation codes are gone)
         catalog() // (the AI's kind, from the kept list)
         loaded = prefs.getString("game", "") ?: ""
         if (loaded.isNotEmpty()) loadMemory(loaded)
     }
 
-    // ------------------------------------------------------------------ the activation code
+    // ------------------------------------------------------------------ the account (mobile number)
 
-    fun code(): String = prefs.getString("code", "") ?: ""
+    /** this device's token on the server (GLA-…), "" when not signed in */
+    fun code(): String = prefs.getString("token", "") ?: ""
 
-    fun validCode(c: String) = CODE_RE.matches(c.trim().uppercase())
+    /** the signed-in mobile (09…) */
+    fun phone(): String = prefs.getString("phone", "") ?: ""
 
-    fun setCode(c: String) {
-        prefs.edit().putString("code", c.trim().uppercase()).remove("expires_at").remove("tokens_left").apply()
+    fun loggedIn() = code().startsWith("GLA-")
+
+    private fun deviceId(): String = prefs.getString("device_id", null) ?: java.util.UUID.randomUUID().toString().also {
+        prefs.edit().putString("device_id", it).apply()
     }
 
-    /** what the last ping said: the subscription's end (unix s, 0 = none), AI on, tokens left (-1 = no limit) */
-    data class Status(val ok: Boolean, val expiresAt: Long, val ai: Boolean, val tokensLeft: Long, val message: String?, val error: String?)
+    /** Signs out here (and tells the server, if it can). Blocking. */
+    fun logout() {
+        if (loggedIn()) try {
+            http("POST", "/v1/auth/logout", JSONObject(), timeout = 5_000)
+        } catch (e: Exception) {
+            Log.w(TAG, "logout", e)
+        }
+        clearAccount()
+    }
 
-    fun lastStatus() = Status(
-        prefs.getBoolean("ok", false), prefs.getLong("expires_at", 0), prefs.getBoolean("ai", true),
-        prefs.getLong("tokens_left", -1), prefs.getString("msg", null), prefs.getString("err", null),
+    private fun clearAccount() {
+        prefs.edit().remove("token").remove("phone").remove("ok").remove("balance").remove("err").remove("msg").apply()
+        stopped = null
+    }
+
+    /** what the server last said about the account */
+    data class Status(
+        val ok: Boolean, val balance: Long, val low: Boolean, val noCredit: Boolean, val blocked: Boolean,
+        val activeHere: Boolean, val message: String?, val error: String?, val loggedOut: Boolean = false,
     )
 
-    /** POST /v1/ping: the code checked, and its subscription and AI tokens. Blocking. */
+    fun lastStatus() = Status(
+        prefs.getBoolean("ok", false), prefs.getLong("balance", 0), prefs.getBoolean("low", false),
+        prefs.getBoolean("no_credit", false), prefs.getBoolean("blocked", false), true,
+        prefs.getString("msg", null), prefs.getString("err", null),
+    )
+
+    private fun statusOf(st: Int, j: JSONObject): Status {
+        val err = j.optString("error")
+        if (st == 401 && err in setOf("logged_out_elsewhere", "logged_out", "bad_token", "codes_disabled", "invalid_or_inactive_code")) {
+            clearAccount()
+            return Status(false, 0, false, false, false, true, null, deny(st, j), loggedOut = true)
+        }
+        val s = if (st == 200) Status(
+            true, j.optLong("balance", 0), j.optBoolean("low"), j.optBoolean("no_credit"), j.optBoolean("blocked"),
+            j.optBoolean("active_here", true), j.optString("msg").ifEmpty { null }, null,
+        ) else Status(false, prefs.getLong("balance", 0), false, st == 402, st == 403, st != 409, null, deny(st, j))
+        prefs.edit().putBoolean("ok", s.ok).putLong("balance", s.balance).putBoolean("low", s.low)
+            .putBoolean("no_credit", s.noCredit).putBoolean("blocked", s.blocked)
+            .putString("msg", s.message).putString("err", s.error).apply()
+        stopped = when {
+            s.blocked -> deny(403, JSONObject().put("error", "account_blocked"))
+            s.noCredit -> deny(402, JSONObject().put("error", "no_credit"))
+            st == 409 -> s.error
+            else -> null
+        }
+        return s
+    }
+
+    /** POST /v1/ping: the account's credit and state. Blocking. */
     fun ping(game: String = loaded): Status {
-        if (code().isEmpty()) return Status(false, 0, false, -1, null, "کد فعال‌سازی وارد نشده است.")
+        if (!loggedIn()) return Status(false, 0, false, false, false, true, null, "وارد حساب نشده‌اید.", loggedOut = true)
         val (st, body) = try {
-            http("POST", "/v1/ping", JSONObject().put("game", game).put("version", version()).put("platform", "android"), timeout = 8_000)
+            http("POST", "/v1/ping", JSONObject().put("game", game).put("version", version()).put("platform", "android")
+                .put("translating", app.vitranslator.phone.App.reader != null), timeout = 8_000)
         } catch (e: Exception) {
             return lastStatus().copy(error = "سرور گامالوپ در دسترس نیست. اینترنت را بررسی کنید.")
         }
+        return statusOf(st, json(body))
+    }
+
+    /** POST /v1/session/start: translating on this device (another of the account's devices stops). Blocking. */
+    fun startHere(game: String = loaded): Status = try {
+        val (st, body) = http("POST", "/v1/session/start", JSONObject().put("game", game), timeout = 8_000)
+        statusOf(st, json(body))
+    } catch (e: Exception) {
+        lastStatus().copy(error = "سرور گامالوپ در دسترس نیست. اینترنت را بررسی کنید.")
+    }
+
+    // ------------------------------------------------------------------ signing in (the site's SMS login)
+
+    /** a step of the sign-in: next = "otp" (the SMS code was sent), "done", or an [error] */
+    data class Step(val next: String = "", val purpose: String = "login", val resendAfter: Int = 0, val error: String? = null)
+
+    @Volatile
+    private var loginSession = ""
+
+    /** POST /auth/captcha: (data: URI of the CAPTCHA image or "" when the site asks none, error). Blocking. */
+    fun siteCaptcha(): Pair<String?, String?> = try {
+        loginSession = ""
+        val (st, j) = site("POST", "/auth/captcha", JSONObject())
+        if (st == 200) (if (j.optBoolean("enabled")) j.optString("image") else "") to null else null to siteError(st, j)
+    } catch (e: Exception) {
+        null to "سایت گامالوپ در دسترس نیست. اینترنت را بررسی کنید."
+    }
+
+    /** POST /auth/start {mobile, captcha}: the site sends the SMS code (or wants the password). Blocking. */
+    fun siteStart(mobile: String, captcha: String): Step = try {
+        val (st, j) = site("POST", "/auth/start", JSONObject().put("mobile", mobile).put("captcha", captcha))
+        when {
+            st != 200 -> Step(error = siteError(st, j))
+            j.optString("next") == "password" -> siteRequestOtp(mobile) // (an account with a password: a code instead)
+            else -> Step(j.optString("next"), j.optString("purpose", "login"), j.optInt("resend_after"))
+        }
+    } catch (e: Exception) {
+        Step(error = "سایت گامالوپ در دسترس نیست. اینترنت را بررسی کنید.")
+    }
+
+    fun siteRequestOtp(mobile: String): Step = try {
+        val (st, j) = site("POST", "/auth/otp/request", JSONObject().put("mobile", mobile))
+        if (st == 200) Step(j.optString("next"), "login", j.optInt("resend_after")) else Step(error = siteError(st, j))
+    } catch (e: Exception) {
+        Step(error = "سایت گامالوپ در دسترس نیست. اینترنت را بررسی کنید.")
+    }
+
+    fun siteResend(mobile: String, purpose: String): Step = try {
+        val (st, j) = site("POST", "/auth/otp/resend", JSONObject().put("mobile", mobile).put("purpose", purpose))
+        if (st == 200) Step(j.optString("next"), purpose, j.optInt("resend_after")) else Step(error = siteError(st, j))
+    } catch (e: Exception) {
+        Step(error = "سایت گامالوپ در دسترس نیست. اینترنت را بررسی کنید.")
+    }
+
+    /**
+     * POST /auth/otp/verify: the SMS code. A new mobile is registered on the site right away (with a random
+     * password: the customer always signs in with a code). Then the site's assertion → this device's token.
+     * Step("done") when signed in. Blocking.
+     */
+    fun siteVerify(mobile: String, code: String, purpose: String): Step = try {
+        var (st, j) = site("POST", "/auth/otp/verify", JSONObject().put("mobile", mobile).put("code", code).put("purpose", purpose))
+        if (st == 200 && j.optString("next") == "register") {
+            val pw = java.util.UUID.randomUUID().toString().replace("-", "").take(20) + "Aa1"
+            val r = site("POST", "/auth/register", JSONObject().put("mobile", mobile).put("password", pw))
+            st = r.first
+            j = r.second
+        }
+        val access = j.optString("access_token")
+        when {
+            st != 200 -> Step(error = siteError(st, j))
+            access.isEmpty() -> Step(error = "ورود کامل نشد. دوباره امتحان کنید.")
+            else -> {
+                val (st2, a) = site("POST", "/me/subtitle/assertion", JSONObject(), appToken = access)
+                // (the site session isn't needed after this: only the server's device token)
+                try { site("POST", "/auth/logout", JSONObject(), appToken = access) } catch (e: Exception) { }
+                if (st2 != 200) Step(error = siteError(st2, a))
+                else serverLogin(a.optString("assertion"))?.let { Step(error = it) } ?: Step("done")
+            }
+        }
+    } catch (e: Exception) {
+        Step(error = "سایت گامالوپ در دسترس نیست. اینترنت را بررسی کنید.")
+    }
+
+    /** POST /v1/auth/login {assertion}: this device's token. null when signed in, else why not. Blocking. */
+    fun serverLogin(assertion: String): String? = try {
+        val (st, body) = http("POST", "/v1/auth/login", JSONObject().put("assertion", assertion).put("kind", "phone")
+            .put("device_id", deviceId()).put("device_name", (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim()),
+            timeout = 12_000, auth = false)
         val j = json(body)
-        val s = if (st == 200) Status(
-            true, j.optLong("expires_at", 0), j.optBoolean("ai", true),
-            if (j.isNull("tokens_left") || !j.has("tokens_left")) -1 else j.optLong("tokens_left", -1), j.optString("msg").ifEmpty { null }, null,
-        ) else Status(false, 0, false, -1, null, deny(st, j))
-        prefs.edit().putBoolean("ok", s.ok).putLong("expires_at", s.expiresAt).putBoolean("ai", s.ai)
-            .putLong("tokens_left", s.tokensLeft).putString("msg", s.message).putString("err", s.error).apply()
-        return s
+        if (st == 200 && j.optString("token").startsWith("GLA-")) {
+            prefs.edit().putString("token", j.optString("token")).putString("phone", j.optString("phone")).apply()
+            statusOf(200, j)
+            null
+        } else deny(st, j)
+    } catch (e: Exception) {
+        "سرور گامالوپ در دسترس نیست. اینترنت را بررسی کنید."
+    }
+
+    private fun siteError(st: Int, j: JSONObject): String =
+        j.optString("message").replace(Regex("<[^>]*>"), "").trim().ifEmpty { "پاسخ سایت: $st" }
+
+    /** One request to the site's app API. (status, JSON) */
+    private fun site(method: String, path: String, body: JSONObject?, appToken: String? = null): Pair<Int, JSONObject> {
+        val c = URL(SITE_API + path).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = method
+            c.connectTimeout = 10_000
+            c.readTimeout = 20_000
+            c.setRequestProperty("X-App-Platform", "android")
+            c.setRequestProperty("X-App-Version", version())
+            c.setRequestProperty("Accept", "application/json")
+            c.setRequestProperty("User-Agent", "GAMALOOP-Subtitle-Android")
+            if (loginSession.isNotEmpty()) c.setRequestProperty("X-Login-Session", loginSession)
+            appToken?.let { c.setRequestProperty("X-App-Token", it) }
+            if (body != null) {
+                body.put("device", JSONObject().put("platform", "android").put("app_version", version()).put("app", "subtitle"))
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+            val st = c.responseCode
+            val text = (if (st >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            val j = json(text)
+            j.optString("session").takeIf { it.isNotEmpty() }?.let { loginSession = it }
+            return st to j
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    // ------------------------------------------------------------------ credit used by lines from the memory
+
+    /** why subtitles stop now (no credit, account blocked, another device): null = they don't */
+    @Volatile
+    var stopped: String? = null
+        private set
+
+    private val used = LinkedBlockingQueue<String>()
+
+    @Volatile
+    private var usageOn = false
+
+    /** a line shown from the memory (or a term): reported to the server, which takes its credit */
+    private fun used(text: String) {
+        if (!loggedIn()) return
+        used.offer(text.trim())
+        if (usageOn) return
+        synchronized(this) {
+            if (usageOn) return
+            usageOn = true
+        }
+        Thread({
+            while (true) {
+                val first = used.poll(30, TimeUnit.SECONDS) ?: continue
+                Thread.sleep(3_000)
+                val batch = mutableListOf(first)
+                used.drainTo(batch, 299)
+                try {
+                    val (st, body) = http("POST", "/v1/usage", JSONObject().put("game", loaded).put("lines", JSONArray(batch)), timeout = 10_000)
+                    if (st >= 500) batch.forEach { used.offer(it) } else statusOf(st, json(body))
+                } catch (e: Exception) {
+                    batch.forEach { used.offer(it) }
+                    Thread.sleep(20_000)
+                }
+            }
+        }, "gamaloop-usage").apply { isDaemon = true }.start()
     }
 
     /** the server's refusal, in Persian */
     private fun deny(st: Int, j: JSONObject): String = j.optString("message").ifEmpty {
         when (j.optString("error")) {
-            "license_expired" -> "اشتراک شما تمام شده است؛ برای تمدید به سایت گامالوپ بروید."
-            "invalid_or_inactive_code" -> "کد فعال‌سازی معتبر نیست یا غیرفعال شده است."
+            "no_credit" -> "اعتبار حساب شما تمام شده است. برای ادامه، حساب را شارژ کنید."
+            "busy_elsewhere" -> "زیرنویس الان روی دستگاه دیگری از حساب شما فعال است."
+            "account_blocked" -> "این حساب مسدود شده است. با پشتیبانی تماس بگیرید."
             "ai_disabled" -> "دسترسی هوش مصنوعی این کد قطع شده است."
             "ai_tokens" -> "توکن هوش مصنوعی شما تمام شده است."
             "ai_quota" -> "سهمیه‌ی روزانه‌ی هوش مصنوعی تمام شد."
@@ -193,8 +403,8 @@ object Gamaloop {
      * says what it does. Called by the core wrapper before the engine starts.
      */
     fun prepare(appGameId: String, appGameName: String, budgetMs: Long = 25_000, status: (String) -> Unit = {}) {
-        if (code().isEmpty()) {
-            status("کد فعال‌سازی گامالوپ وارد نشده است: ترجمه فقط از حافظه‌ی گوشی می‌آید.")
+        if (!loggedIn()) {
+            status("وارد حساب گامالوپ نشده‌اید: زیرنویسی نشان داده نمی‌شود (تب مترجم › ورود با شماره).")
             return
         }
         refreshCatalog()
@@ -233,8 +443,9 @@ object Gamaloop {
         }
         if (got > 0) saveMemory(slug, since)
         status("حافظه‌ی زیرنویس گامالوپ: ${memory.size} خط" + (if (got > 0) " ($got خط تازه)" else ""))
+        // (translating here: another device of the account steps aside)
+        startHere(slug).let { st -> if (st.error != null) status(st.error) }
         startPing()
-        Thread { ping(slug) }.start()
     }
 
     // ------------------------------------------------------------------ translating a line
@@ -255,11 +466,13 @@ object Gamaloop {
         override fun translate(text: String, lang: String): DeviceTranslation {
             val key = normalize(text)
             if (key.isEmpty()) return DeviceTranslation("", null)
-            memory[key]?.let { return DeviceTranslation(it, null) }
+            if (!loggedIn()) return DeviceTranslation("", "وارد حساب گامالوپ نشده‌اید (تب مترجم › ورود با شماره).")
+            stopped?.let { return DeviceTranslation("", it) }
+            // (each line shown uses the account's credit: reported to the server, which counts a repeat once)
+            memory[key]?.let { used(text); return DeviceTranslation(it, null) }
             // (0 ms, no AI: a line that is one game term, or a line the memory has under a slightly different OCR read)
-            term(text)?.let { return DeviceTranslation(it, null) }
-            nearest(key)?.let { return DeviceTranslation(it, null) }
-            if (code().isEmpty()) return DeviceTranslation("", "کد فعال‌سازی گامالوپ وارد نشده است (مترجم › سرویس).")
+            term(text)?.let { used(text); return DeviceTranslation(it, null) }
+            nearest(key)?.let { used(text); return DeviceTranslation(it, null) }
             aiBlocked?.let { (until, why) -> if (System.currentTimeMillis() < until) return DeviceTranslation("", why) }
             return try {
                 val fa = ai(text)
@@ -275,6 +488,7 @@ object Gamaloop {
                 }
             } catch (e: AiRefused) {
                 // (tokens, quota or a cut code: the line waits, and the AI isn't asked for a minute)
+                if (e.status in setOf(401, 402, 403, 409)) statusOf(e.status, JSONObject().put("error", e.code).put("message", e.message))
                 if (e.status == 401 || e.status == 403 || e.status == 429 || e.status == 503) aiBlocked = System.currentTimeMillis() + 60_000 to e.message.orEmpty()
                 DeviceTranslation("", e.message)
             } catch (e: Exception) {
@@ -340,7 +554,7 @@ object Gamaloop {
         return prev[b.length]
     }
 
-    private class AiRefused(val status: Int, message: String) : Exception(message)
+    private class AiRefused(val status: Int, message: String, val code: String = "") : Exception(message)
 
     /** one line through the site's AI (/ai/…, the code as the key; the model is chosen by the server) */
     private fun ai(text: String): String {
@@ -360,7 +574,7 @@ object Gamaloop {
                 timeout = 30_000)
         }
         val j = json(body)
-        if (st != 200) throw AiRefused(st, deny(st, j))
+        if (st != 200) throw AiRefused(st, deny(st, j), j.optString("error"))
         aiBlocked = null
         val out = if (aiFormat == "claude") {
             val c = j.optJSONArray("content") ?: JSONArray()
@@ -476,15 +690,16 @@ object Gamaloop {
 
     /**
      * One request to the server (always direct: a VPN's proxy only slows down a server in Iran).
-     * The code goes as the Bearer key. Returns the status and the body (304: an empty body).
+     * This device's token goes as the Bearer key. Returns the status and the body (304: an empty body).
      */
-    private fun http(method: String, path: String, body: JSONObject? = null, etag: String? = null, headers: Map<String, String> = emptyMap(), timeout: Int = 12_000): Pair<Int, String> {
+    private fun http(method: String, path: String, body: JSONObject? = null, etag: String? = null, headers: Map<String, String> = emptyMap(), timeout: Int = 12_000, auth: Boolean = true): Pair<Int, String> {
         val c = URL(BASE + path).openConnection(Proxy.NO_PROXY) as HttpURLConnection
         try {
             c.requestMethod = method
             c.connectTimeout = minOf(timeout, 8_000)
             c.readTimeout = timeout
-            c.setRequestProperty("Authorization", "Bearer " + code())
+            if (auth && loggedIn()) c.setRequestProperty("Authorization", "Bearer " + code())
+            if (loaded.isNotEmpty()) c.setRequestProperty("X-Game", loaded)
             c.setRequestProperty("X-App-Version", "android-" + version())
             c.setRequestProperty("User-Agent", "GAMALOOP-Android")
             c.setRequestProperty("Accept", "application/json")

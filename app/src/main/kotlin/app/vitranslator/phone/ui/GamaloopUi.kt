@@ -2,55 +2,78 @@ package app.vitranslator.phone.ui
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.text.InputType
+import android.util.Base64
 import android.view.View
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Toast
 import app.vitranslator.phone.gamaloop.Gamaloop
 
 /**
- * GAMALOOP's screens around the activation code: asking for it, taking it from the shop app (the
- * GAMALOOP app hands it over: gamaloop-subtitle://activate?code=GAMA-… or the "gamaloop_code" extra),
- * and the box on the Translator screen (the code, its subscription and the AI tokens left).
+ * GAMALOOP's screens around the customer's account (v1.1: sign-in with the mobile number, no activation
+ * codes): the sign-in (the site's own SMS login: mobile + CAPTCHA, then the code), the one-tap sign-in
+ * from the shop app (gamaloop-subtitle://login?assertion=…), and the box on the Translator screen (the
+ * number, the credit left, top-up, sign-out).
  */
 object GamaloopUi {
-    /** where a subscription is bought */
-    const val SHOP = "https://gamaloop.com"
+    /** where credit is bought (the account's "subtitle" page on the site) */
+    const val SHOP = "https://gamaloop.com/my-account/gamaloop-subtitle/"
 
-    /** The shop app's code ([intent]), saved and checked. True when the intent had one. */
+    /** The shop app's hand-over ([intent]). True when the intent had one. */
     fun takeCode(h: Host, intent: Intent?): Boolean {
-        val code = intent?.getStringExtra("gamaloop_code")
-            ?: intent?.data?.takeIf { it.scheme == "gamaloop-subtitle" }?.getQueryParameter("code")
-            ?: return false
+        val data = intent?.data?.takeIf { it.scheme == "gamaloop-subtitle" }
+        val hadCode = intent?.getStringExtra("gamaloop_code") != null || data?.host == "activate"
+        val assertion = data?.takeIf { it.host == "login" }?.getQueryParameter("assertion")
         intent?.removeExtra("gamaloop_code")
-        intent?.data = null
-        if (!Gamaloop.validCode(code)) {
-            Toast.makeText(h.act, "کدی که از اپ گامالوپ آمد معتبر نیست.", Toast.LENGTH_LONG).show()
+        if (data != null) intent?.data = null
+        if (assertion != null) {
+            h.io {
+                val err = Gamaloop.serverLogin(assertion)
+                h.ui {
+                    if (err == null) {
+                        Toast.makeText(h.act, "وارد حساب ${Gamaloop.phone()} شدید ✓", Toast.LENGTH_LONG).show()
+                        check(h, quiet = true)
+                    } else {
+                        Toast.makeText(h.act, err, Toast.LENGTH_LONG).show()
+                        login(h)
+                    }
+                }
+            }
             return true
         }
-        if (code.trim().uppercase() == Gamaloop.code()) return true
-        Gamaloop.setCode(code)
-        check(h, quiet = false)
-        return true
+        if (hadCode) {
+            Toast.makeText(h.act, "کد فعال‌سازی دیگر لازم نیست؛ با شماره‌ی موبایل وارد شوید.", Toast.LENGTH_LONG).show()
+            if (!Gamaloop.loggedIn()) login(h)
+            return true
+        }
+        return false
     }
 
-    /** On the first start (no code yet): asks for one. */
+    /** On start: the sign-in when not signed in, else the account checked quietly. */
     fun askIfMissing(h: Host) {
-        if (Gamaloop.code().isEmpty()) ask(h)
+        if (!Gamaloop.loggedIn()) login(h)
         else check(h, quiet = true)
     }
 
-    /** The code checked on the server; [done] on the main thread after. [quiet]: only a problem is said. */
+    /** The account checked on the server; [done] on the main thread after. [quiet]: only a problem is said. */
     fun check(h: Host, quiet: Boolean, done: () -> Unit = {}) {
         h.io {
             val s = Gamaloop.ping()
             Gamaloop.refreshCatalog()
             h.ui {
                 when {
-                    s.ok && !quiet -> Toast.makeText(h.act, "گامالوپ فعال شد ✓", Toast.LENGTH_LONG).show()
+                    s.loggedOut -> {
+                        s.error?.let { Toast.makeText(h.act, it, Toast.LENGTH_LONG).show() }
+                        login(h, done)
+                        return@ui
+                    }
+                    s.ok && !quiet -> Toast.makeText(h.act, "حساب گامالوپ فعال است ✓", Toast.LENGTH_LONG).show()
                     !s.ok && s.error != null -> Toast.makeText(h.act, s.error, Toast.LENGTH_LONG).show()
+                    s.noCredit -> Toast.makeText(h.act, "اعتبار حساب شما تمام شده است. حساب را شارژ کنید.", Toast.LENGTH_LONG).show()
                 }
                 s.message?.let { if (!quiet) Toast.makeText(h.act, it, Toast.LENGTH_LONG).show() }
                 done()
@@ -58,85 +81,205 @@ object GamaloopUi {
         }
     }
 
-    /** The dialog for typing (or pasting) the activation code. */
-    fun ask(h: Host, done: () -> Unit = {}) {
+    // ------------------------------------------------------------------ the sign-in
+
+    /** The sign-in: mobile (+ CAPTCHA) → SMS code → signed in. [done] after signing in. */
+    fun login(h: Host, done: () -> Unit = {}) {
         val k = h.k
-        val input = EditText(h.act).apply {
-            setText(Gamaloop.code())
-            hint = "GAMA-XXXX-XXXX-…"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            textDirection = View.TEXT_DIRECTION_LTR
-            isSingleLine = true
-        }
-        val box = LinearLayout(h.act).apply {
+        val body = LinearLayout(h.act).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(k.dp(22), k.dp(8), k.dp(22), 0)
-            addView(k.muted("کد فعال‌سازی را از سایت یا اپ فروشگاه گامالوپ بگیرید و اینجا وارد کنید. زیرنویس‌های آماده و هوش مصنوعی سایت با همین کد کار می‌کنند و کلید شخصی لازم نیست.", small = true))
-            addView(input, LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(12) })
+            setPadding(k.dp(22), k.dp(8), k.dp(22), k.dp(4))
         }
-        AlertDialog.Builder(h.act)
-            .setTitle("فعال‌سازی گامالوپ")
-            .setView(box)
-            .setPositiveButton("فعال‌سازی") { _, _ ->
-                val c = input.text.toString().trim().uppercase()
-                if (!Gamaloop.validCode(c)) {
-                    Toast.makeText(h.act, "این کد درست نیست؛ باید با GAMA- شروع شود.", Toast.LENGTH_LONG).show()
-                    ask(h, done)
-                    return@setPositiveButton
-                }
-                Gamaloop.setCode(c)
-                check(h, quiet = false, done)
-            }
-            .setNeutralButton("خرید اشتراک") { _, _ ->
-                try {
-                    h.act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SHOP)))
-                } catch (e: Exception) {
-                    Toast.makeText(h.act, SHOP, Toast.LENGTH_LONG).show()
-                }
-            }
+        val dlg = AlertDialog.Builder(h.act)
+            .setTitle("ورود به گامالوپ")
+            .setView(body)
             .setNegativeButton("بعداً", null)
-            .show()
+            .create()
+        dlg.show()
+        mobileStep(h, dlg, body, "", done)
     }
+
+    private fun ltrInput(h: Host, hint: String, digits: Boolean) = EditText(h.act).apply {
+        this.hint = hint
+        inputType = if (digits) InputType.TYPE_CLASS_PHONE else InputType.TYPE_CLASS_TEXT
+        textDirection = View.TEXT_DIRECTION_LTR
+        textAlignment = View.TEXT_ALIGNMENT_CENTER
+        isSingleLine = true
+        textSize = h.k.base + 2f
+    }
+
+    private fun lp(h: Host, top: Int = 12) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = h.k.dp(top) }
+
+    private fun mobileStep(h: Host, dlg: AlertDialog, body: LinearLayout, mobile0: String, done: () -> Unit) {
+        val k = h.k
+        body.removeAllViews()
+        body.addView(k.muted("با شماره‌ی موبایل خود وارد شوید (همان حساب سایت و اپ فروشگاه گامالوپ). اگر حساب ندارید، با همین کار ساخته می‌شود.", small = true))
+        val mobile = ltrInput(h, "09xxxxxxxxx", true).apply { setText(mobile0) }
+        body.addView(mobile, lp(h))
+        val cap = ImageView(h.act).apply { adjustViewBounds = true; visibility = View.GONE }
+        val capIn = ltrInput(h, "عدد داخل تصویر", true).apply { visibility = View.GONE }
+        body.addView(cap, LinearLayout.LayoutParams(-1, k.dp(70)).apply { topMargin = k.dp(12) })
+        body.addView(capIn, lp(h, 8))
+        val msg = k.callout("", k.err).apply { visibility = View.GONE }
+        body.addView(msg, lp(h, 8))
+        val go = k.button("ارسال کد تأیید", primary = true) {}
+        body.addView(go, lp(h, 14))
+
+        fun showErr(e: String?) {
+            msg.text = e ?: ""
+            msg.visibility = if (e.isNullOrEmpty()) View.GONE else View.VISIBLE
+        }
+        fun loadCaptcha() {
+            h.io {
+                val (img, err) = Gamaloop.siteCaptcha()
+                h.ui {
+                    if (img == null) { showErr(err); return@ui }
+                    if (img.isEmpty()) { cap.visibility = View.GONE; capIn.visibility = View.GONE; return@ui }
+                    try {
+                        val b = Base64.decode(img.substringAfter("base64,"), Base64.DEFAULT)
+                        cap.setImageBitmap(BitmapFactory.decodeByteArray(b, 0, b.size))
+                        cap.visibility = View.VISIBLE
+                        capIn.visibility = View.VISIBLE
+                        capIn.setText("")
+                    } catch (e: Exception) {
+                        showErr("تصویر امنیتی باز نشد؛ دوباره امتحان کنید.")
+                    }
+                }
+            }
+        }
+        cap.setOnClickListener { loadCaptcha() }
+        loadCaptcha()
+        go.setOnClickListener {
+            val m = faToEn(mobile.text.toString()).replace(Regex("\\D"), "")
+            if (!Regex("^09\\d{9}$").matches(m)) { showErr("شماره‌ی موبایل را درست وارد کنید (مثل 09121234567)."); return@setOnClickListener }
+            go.isEnabled = false
+            showErr(null)
+            h.io {
+                val st = Gamaloop.siteStart(m, faToEn(capIn.text.toString()))
+                h.ui {
+                    go.isEnabled = true
+                    if (st.error != null) {
+                        showErr(st.error)
+                        loadCaptcha()
+                    } else codeStep(h, dlg, body, m, st, done)
+                }
+            }
+        }
+    }
+
+    private fun codeStep(h: Host, dlg: AlertDialog, body: LinearLayout, mobile: String, step: Gamaloop.Step, done: () -> Unit) {
+        val k = h.k
+        body.removeAllViews()
+        body.addView(k.muted("کد تأیید به $mobile پیامک شد. آن را وارد کنید.", small = true))
+        val code = ltrInput(h, "کد تأیید", true)
+        body.addView(code, lp(h))
+        val msg = k.callout("", k.err).apply { visibility = View.GONE }
+        body.addView(msg, lp(h, 8))
+        val go = k.button("ورود", primary = true) {}
+        body.addView(go, lp(h, 14))
+        val purpose = step.purpose
+        val row = k.row(
+            k.grow(k.button("ارسال دوباره‌ی کد") {
+                h.io {
+                    val st = Gamaloop.siteResend(mobile, purpose)
+                    h.ui {
+                        if (st.error != null) { msg.text = st.error; msg.visibility = View.VISIBLE }
+                        else Toast.makeText(h.act, "کد دوباره فرستاده شد.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }),
+            k.grow(k.button("تغییر شماره") { mobileStep(h, dlg, body, mobile, done) }),
+            gap = 10,
+        )
+        body.addView(row, lp(h, 10))
+        go.setOnClickListener {
+            val c = faToEn(code.text.toString()).replace(Regex("\\D"), "")
+            if (c.length < 4) { msg.text = "کد تأیید را کامل وارد کنید."; msg.visibility = View.VISIBLE; return@setOnClickListener }
+            go.isEnabled = false
+            msg.visibility = View.GONE
+            h.io {
+                val st = Gamaloop.siteVerify(mobile, c, purpose)
+                h.ui {
+                    go.isEnabled = true
+                    if (st.next == "done") {
+                        dlg.dismiss()
+                        Toast.makeText(h.act, "وارد حساب ${Gamaloop.phone()} شدید ✓", Toast.LENGTH_LONG).show()
+                        check(h, quiet = true, done)
+                    } else {
+                        msg.text = st.error ?: "ورود کامل نشد."
+                        msg.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }
+    }
+
+    private fun faToEn(s: String) = s.map {
+        when (it) {
+            in '۰'..'۹' -> '0' + (it - '۰')
+            in '٠'..'٩' -> '0' + (it - '٠')
+            else -> it
+        }
+    }.joinToString("")
 
     private fun faDigits(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else it }.joinToString("")
 
-    /** The Translator screen's service part: the site's subtitles and AI, with the code's state. */
+    private fun open(h: Host, url: String) {
+        try {
+            h.act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: Exception) {
+            Toast.makeText(h.act, url, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // ------------------------------------------------------------------ the Translator screen's box
+
+    /** The Translator screen's service part: the account, its credit, top-up and sign-out. */
     fun servicePart(p: Panel, add: (View) -> Unit) {
         val h = p.h
         val k = h.k
         val s = Gamaloop.lastStatus()
-        val code = Gamaloop.code()
-        add(k.section("سرویس ترجمه‌ی گامالوپ"))
+        val signed = Gamaloop.loggedIn()
+        add(k.section("حساب گامالوپ"))
         val rows = k.column()
-        rows.addView(k.text(
-            if (code.isEmpty()) "کد فعال‌سازی وارد نشده است" else if (s.ok) "فعال ✓" else "بررسی نشده",
-            k.base, if (code.isEmpty()) k.warn else if (s.ok) k.ok else k.text, k.bold))
-        if (code.isNotEmpty()) rows.addView(k.muted(code, small = true).apply { textDirection = View.TEXT_DIRECTION_LTR; textAlignment = View.TEXT_ALIGNMENT_VIEW_START })
-        if (s.ok) {
-            if (s.expiresAt > 0) {
-                val days = ((s.expiresAt * 1000 - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0)
-                rows.addView(k.muted("اعتبار اشتراک: ${faDigits(days.toString())} روز دیگر", small = true))
+        if (!signed) {
+            rows.addView(k.text("وارد حساب نشده‌اید", k.base, k.warn, k.bold))
+            rows.addView(k.muted("برای زیرنویس، با شماره‌ی موبایل وارد شوید. هر جمله‌ی زیرنویس از اعتبار حساب کم می‌کند؛ اعتبار را از سایت یا اپ فروشگاه گامالوپ بخرید.", small = true))
+            rows.addView(k.row(
+                k.grow(k.button("ورود با شماره‌ی موبایل", primary = true) { login(h) { p.refresh() } }),
+                gap = 10,
+            ).apply { layoutParams = lp(h) })
+        } else {
+            rows.addView(k.text(Gamaloop.phone(), k.base + 1f, k.text, k.bold).apply { textDirection = View.TEXT_DIRECTION_LTR; textAlignment = View.TEXT_ALIGNMENT_VIEW_START })
+            rows.addView(k.text("اعتبار: ${faDigits("%,d".format(s.balance))}", k.base + 3f,
+                if (s.noCredit || s.balance < 0) k.err else if (s.low) k.warn else k.ok, k.bold).apply { layoutParams = lp(h, 6) })
+            if (s.low && !s.noCredit) rows.addView(k.muted("اعتبار رو به اتمام است.", small = true))
+            Gamaloop.stopped?.let { rows.addView(k.callout(it, k.err).apply { layoutParams = lp(h, 8) }) }
+            s.error?.takeIf { it != Gamaloop.stopped }?.let { rows.addView(k.callout(it, k.err).apply { layoutParams = lp(h, 8) }) }
+            s.message?.let { rows.addView(k.callout(it, k.warn).apply { layoutParams = lp(h, 8) }) }
+            if (!s.activeHere || Gamaloop.stopped?.contains("دستگاه دیگری") == true) {
+                rows.addView(k.button("ادامه‌ی زیرنویس روی همین گوشی", primary = true) {
+                    h.io { Gamaloop.startHere(); h.ui { p.refresh() } }
+                }.apply { layoutParams = lp(h) })
             }
-            rows.addView(k.muted(when {
-                !s.ai -> "هوش مصنوعی سایت برای این کد خاموش است."
-                s.tokensLeft < 0 -> "توکن هوش مصنوعی: بدون سقف"
-                else -> "توکن هوش مصنوعی باقی‌مانده: ${faDigits("%,d".format(s.tokensLeft))}"
-            }, small = true))
+            rows.addView(k.row(
+                k.grow(k.button("شارژ حساب", primary = s.low || s.noCredit) { open(h, SHOP) }),
+                k.grow(k.button("به‌روزرسانی") { check(h, quiet = true) { p.refresh() } }),
+                gap = 10,
+            ).apply { layoutParams = lp(h) })
+            rows.addView(k.button("خروج از حساب") {
+                AlertDialog.Builder(h.act).setMessage("از حساب ${Gamaloop.phone()} روی این گوشی خارج می‌شوید.")
+                    .setPositiveButton("خروج") { _, _ -> h.io { Gamaloop.logout(); h.ui { p.refresh() } } }
+                    .setNegativeButton("انصراف", null).show()
+            }.apply { layoutParams = lp(h, 8) })
         }
-        s.error?.let { rows.addView(k.callout(it, k.err).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) } }) }
-        s.message?.let { rows.addView(k.callout(it, k.warn).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) } }) }
-        rows.addView(k.row(
-            k.grow(k.button(if (code.isEmpty()) "وارد کردن کد" else "تغییر کد", primary = code.isEmpty()) { ask(h) { p.refresh() } }),
-            k.grow(k.button("به‌روزرسانی") { check(h, quiet = true) { p.refresh() } }),
-            gap = 10,
-        ).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(12) } })
-        add(k.box(14, rows).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(12) } })
+        add(k.box(14, rows).apply { layoutParams = lp(h) })
 
         add(k.section("ترتیب ترجمه"))
         add(k.muted(
             "۱. حافظه‌ی زیرنویس سایت گامالوپ: پیش از شروع، زیرنویس‌های آماده‌ی بازی دانلود می‌شود و خط‌های آشنا فوراً نشان داده می‌شوند.\n" +
-                "۲. هوش مصنوعی سایت: خط‌های تازه با کد فعال‌سازی شما از طریق سرور گامالوپ ترجمه می‌شوند (بدون کلید شخصی).\n" +
-                "۳. ترجمه‌های تازه خودکار به سایت فرستاده می‌شوند تا برای همه آماده باشند.\n\n" +
+                "۲. هوش مصنوعی سایت: خط‌های تازه از طریق سرور گامالوپ ترجمه می‌شوند.\n" +
+                "۳. هر جمله‌ی نشان‌داده‌شده از اعتبار حساب کم می‌کند (تکرار همان جمله در چند دقیقه رایگان است).\n\n" +
                 "حافظه‌ی این بازی روی گوشی: ${faDigits(Gamaloop.memorySize().toString())} خط",
             small = true,
         ))

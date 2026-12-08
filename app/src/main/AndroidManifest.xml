@@ -53,13 +53,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- GAMALOOP: the shop app (or a link) hands over the activation code:
-                 gamaloop-subtitle://activate?code=GAMA-… -->
+            <!-- GAMALOOP: the shop app signs this app in: gamaloop-subtitle://login?assertion=…
+                 (v1.0's gamaloop-subtitle://activate?code=… only says codes are gone) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="gamaloop-subtitle" android:host="activate" />
+                <data android:scheme="gamaloop-subtitle" android:host="login" />
             </intent-filter>
         </activity>
 
