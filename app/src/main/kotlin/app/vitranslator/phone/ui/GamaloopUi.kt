@@ -263,7 +263,10 @@ object GamaloopUi {
                 }.apply { layoutParams = lp(h) })
             }
             rows.addView(k.row(
-                k.grow(k.button("شارژ حساب", primary = s.low || s.noCredit) { open(h, SHOP) }),
+                k.grow(k.button("شارژ حساب", primary = s.low || s.noCredit) {
+                    // (one tap: the browser is signed into the same account, no SMS again)
+                    h.io { val u = Gamaloop.topupLink() ?: SHOP; h.ui { open(h, u) } }
+                }),
                 k.grow(k.button("به‌روزرسانی") { check(h, quiet = true) { p.refresh() } }),
                 gap = 10,
             ).apply { layoutParams = lp(h) })

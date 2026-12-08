@@ -133,6 +133,14 @@ object Gamaloop {
         lastStatus().copy(error = "سرور گامالوپ در دسترس نیست. اینترنت را بررسی کنید.")
     }
 
+    /** POST /v1/topup-link: a one-time link that signs the browser into the site's top-up page (no SMS again). */
+    fun topupLink(): String? = try {
+        val (st, body) = http("POST", "/v1/topup-link", JSONObject(), timeout = 8_000)
+        json(body).optString("url").takeIf { st == 200 && it.startsWith("https://") }
+    } catch (e: Exception) {
+        null
+    }
+
     // ------------------------------------------------------------------ signing in (the site's SMS login)
 
     /** a step of the sign-in: next = "otp" (the SMS code was sent), "done", or an [error] */
