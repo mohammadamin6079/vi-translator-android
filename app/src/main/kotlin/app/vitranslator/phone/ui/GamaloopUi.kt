@@ -1,6 +1,9 @@
 package app.vitranslator.phone.ui
 
 import android.app.AlertDialog
+import android.view.inputmethod.InputMethodManager
+import android.view.WindowManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -96,7 +99,22 @@ object GamaloopUi {
             .setNegativeButton("بعداً", null)
             .create()
         dlg.show()
+        // AlertDialog هنگام ساخت، چون کادر متنی هنوز در body نبود، کیبورد را برای این پنجره خاموش کرده بود
+        // (FLAG_ALT_FOCUSABLE_IM). این پرچم‌ها برداشته می‌شوند تا کیبورد بیاید.
+        dlg.window?.apply {
+            clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         mobileStep(h, dlg, body, "", done)
+    }
+
+    /** فوکوس روی کادر و باز کردن کیبورد. */
+    private fun focusKeyboard(v: EditText) {
+        v.post {
+            v.requestFocus()
+            (v.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                .showSoftInput(v, InputMethodManager.SHOW_IMPLICIT)
+        }
     }
 
     private fun ltrInput(h: Host, hint: String, digits: Boolean) = EditText(h.act).apply {
@@ -116,6 +134,7 @@ object GamaloopUi {
         body.addView(k.muted("با شماره‌ی موبایل خود وارد شوید (همان حساب سایت و اپ فروشگاه گامالوپ). اگر حساب ندارید، با همین کار ساخته می‌شود.", small = true))
         val mobile = ltrInput(h, "09xxxxxxxxx", true).apply { setText(mobile0) }
         body.addView(mobile, lp(h))
+        focusKeyboard(mobile)
         val cap = ImageView(h.act).apply { adjustViewBounds = true; visibility = View.GONE }
         val capIn = ltrInput(h, "عدد داخل تصویر", true).apply { visibility = View.GONE }
         body.addView(cap, LinearLayout.LayoutParams(-1, k.dp(70)).apply { topMargin = k.dp(12) })
@@ -173,6 +192,7 @@ object GamaloopUi {
         body.addView(k.muted("کد تأیید به $mobile پیامک شد. آن را وارد کنید.", small = true))
         val code = ltrInput(h, "کد تأیید", true)
         body.addView(code, lp(h))
+        focusKeyboard(code)
         val msg = k.callout("", k.err).apply { visibility = View.GONE }
         body.addView(msg, lp(h, 8))
         val go = k.button("ورود", primary = true) {}
