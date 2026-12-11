@@ -42,7 +42,7 @@ class LiveFull(
     private val prefs = Prefs(act)
     private val dialog = Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
     private val before = act.requestedOrientation
-    private val font = k.font("Tajawal-Bold.ttf")      // (Vazirmatn in GAMALOOP: see Kit.font)
+    private val font = k.font("Tajawal-Bold.ttf")      // (IRANYekanX in GAMALOOP: see Kit.font)
     private val fontLight = k.font("Tajawal-Regular.ttf")
 
     private val prev = text(0xff8c8c8c.toInt(), light = true)

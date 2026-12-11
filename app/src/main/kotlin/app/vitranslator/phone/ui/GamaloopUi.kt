@@ -26,6 +26,33 @@ object GamaloopUi {
     /** where credit is bought (the account's "subtitle" page on the site) */
     const val SHOP = "https://gamaloop.com/my-account/gamaloop-subtitle/"
 
+    private const val SHOP_PKG = "com.gamaloop.app"
+    @Volatile private var lastHandoff = 0L
+
+    /** Is the shop app (where the customer is already signed in) on this phone? */
+    fun shopInstalled(h: Host): Boolean = try {
+        @Suppress("DEPRECATION") h.act.packageManager.getPackageInfo(SHOP_PKG, 0); true
+    } catch (e: Exception) { false }
+
+    /**
+     * Sign-in without typing the number again: the shop app is opened at gamaloop://subtitle?handoff=1,
+     * fetches a fresh assertion and opens this app with gamaloop-subtitle://login?assertion=….
+     * Falls back to the SMS sign-in when the shop app is missing, or it was just tried and came back empty.
+     */
+    fun signIn(h: Host, done: () -> Unit = {}) {
+        val now = System.currentTimeMillis()
+        if (shopInstalled(h) && now - lastHandoff > 45_000) {
+            lastHandoff = now
+            try {
+                h.act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("gamaloop://subtitle?handoff=1")).setPackage(SHOP_PKG)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                Toast.makeText(h.act, "ورود با حساب اپ گامالوپ…", Toast.LENGTH_SHORT).show()
+                return
+            } catch (e: Exception) { /* fall through */ }
+        }
+        login(h, done)
+    }
+
     /** The shop app's hand-over ([intent]). True when the intent had one. */
     fun takeCode(h: Host, intent: Intent?): Boolean {
         val data = intent?.data?.takeIf { it.scheme == "gamaloop-subtitle" }
@@ -50,7 +77,7 @@ object GamaloopUi {
         }
         if (hadCode) {
             Toast.makeText(h.act, "کد فعال‌سازی دیگر لازم نیست؛ با شماره‌ی موبایل وارد شوید.", Toast.LENGTH_LONG).show()
-            if (!Gamaloop.loggedIn()) login(h)
+            if (!Gamaloop.loggedIn()) signIn(h)
             return true
         }
         return false
@@ -58,7 +85,7 @@ object GamaloopUi {
 
     /** On start: the sign-in when not signed in, else the account checked quietly. */
     fun askIfMissing(h: Host) {
-        if (!Gamaloop.loggedIn()) login(h)
+        if (!Gamaloop.loggedIn()) signIn(h)
         else check(h, quiet = true)
     }
 
@@ -71,7 +98,7 @@ object GamaloopUi {
                 when {
                     s.loggedOut -> {
                         s.error?.let { Toast.makeText(h.act, it, Toast.LENGTH_LONG).show() }
-                        login(h, done)
+                        signIn(h, done)
                         return@ui
                     }
                     s.ok && !quiet -> Toast.makeText(h.act, "حساب گامالوپ فعال است ✓", Toast.LENGTH_LONG).show()
@@ -266,7 +293,9 @@ object GamaloopUi {
             rows.addView(k.text("وارد حساب نشده‌اید", k.base, k.warn, k.bold))
             rows.addView(k.muted("برای زیرنویس، با شماره‌ی موبایل وارد شوید. هر جمله‌ی زیرنویس از اعتبار حساب کم می‌کند؛ اعتبار را از سایت یا اپ فروشگاه گامالوپ بخرید.", small = true))
             rows.addView(k.row(
-                k.grow(k.button("ورود با شماره‌ی موبایل", primary = true) { login(h) { p.refresh() } }),
+                k.grow(k.button(if (shopInstalled(h)) "ورود با اپ گامالوپ" else "ورود با شماره‌ی موبایل", primary = true) {
+                    lastHandoff = 0L; signIn(h) { p.refresh() }
+                }),
                 gap = 10,
             ).apply { layoutParams = lp(h) })
         } else {
