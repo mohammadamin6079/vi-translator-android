@@ -423,8 +423,12 @@ object Gamaloop {
             prefs.edit().putString("game", slug).apply()
         }
         status("دریافت زیرنویس‌های $slug از سایت گامالوپ…")
-        val end = System.currentTimeMillis() + budgetMs
-        var since = cursorOf(slug)
+        // One-time repair: older servers cut a page inside a group of lines saved at the same moment, so the rest of
+        // that group was never sent. Once per game the download restarts from the beginning (the memory file is kept).
+        val repairKey = "fullfix19_$slug"
+        val repair = !prefs.getBoolean(repairKey, false)
+        val end = System.currentTimeMillis() + (if (repair) maxOf(budgetMs, 90_000L) else budgetMs)
+        var since = if (repair) 0.0 else cursorOf(slug)
         var got = 0
         try {
             while (System.currentTimeMillis() < end) {
@@ -449,7 +453,10 @@ object Gamaloop {
             Log.w(TAG, "pull", e)
             status("زیرنویس‌های سایت دریافت نشد (اینترنت؟): از نسخه‌ی قبلی روی گوشی استفاده می‌شود.")
         }
-        if (got > 0) saveMemory(slug, since)
+        if (got > 0) {
+            saveMemory(slug, since)
+            if (repair) prefs.edit().putBoolean(repairKey, true).apply()   // later launches continue from the saved cursor
+        }
         status("حافظه‌ی زیرنویس گامالوپ: ${memory.size} خط" + (if (got > 0) " ($got خط تازه)" else ""))
         // (translating here: another device of the account steps aside)
         startHere(slug).let { st -> if (st.error != null) status(st.error) }
