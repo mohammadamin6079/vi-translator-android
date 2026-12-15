@@ -363,47 +363,103 @@ object Gamaloop {
     private var loaded = ""
     private val memory = ConcurrentHashMap<String, String>()
 
+    /** the memory's keys by length, for [nearest]: only lines of about the same length are compared (each list locked by itself) */
+    private val byLen = ConcurrentHashMap<Int, ArrayList<String>>()
+
+    /** lines [nearest] found nothing for, since the memory last grew: not searched again (OCR reads a line several times a second) */
+    private val noNear = object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > 512
+    }
+
+    /** a line into the memory (and its length's list, when new) */
+    private fun remember(key: String, fa: String) {
+        if (memory.put(key, fa) == null) {
+            val l = byLen.getOrPut(key.length) { ArrayList() }
+            synchronized(l) { l.add(key) }
+            synchronized(noNear) { noNear.clear() }
+        }
+    }
+
+    private fun forgetAll() {
+        memory.clear()
+        byLen.clear()
+        synchronized(noNear) { noNear.clear() }
+    }
+
     /** the server's normalize(): what a line is looked up by */
     fun normalize(s: String) = s.trim().lowercase().replace(Regex("\\s+"), " ")
 
     fun memorySize() = memory.size
 
-    private fun memFile(slug: String) = File(ctx.filesDir, "gamaloop/$slug.json")
+    /** the old memory file (one big JSON: slow to read and write, the whole file in memory at once) */
+    private fun oldMemFile(slug: String) = File(ctx.filesDir, "gamaloop/$slug.json")
+
+    /** the memory file: a line per entry, "src<TAB>dst" (tabs, newlines and backslashes escaped), read and written as a stream */
+    private fun memFile(slug: String) = File(ctx.filesDir, "gamaloop/$slug.tsv")
+
+    private fun esc(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "")
+
+    private fun unesc(s: String): String {
+        if (s.indexOf('\\') < 0) return s
+        val b = StringBuilder(s.length)
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c == '\\' && i + 1 < s.length) {
+                when (s[i + 1]) { 't' -> b.append('\t'); 'n' -> b.append('\n'); else -> b.append(s[i + 1]) }
+                i += 2
+            } else { b.append(c); i++ }
+        }
+        return b.toString()
+    }
 
     private fun loadMemory(slug: String) {
-        memory.clear()
+        forgetAll()
         try {
             val f = memFile(slug)
             if (f.exists()) {
-                val j = JSONObject(f.readText())
+                f.bufferedReader(Charsets.UTF_8, 1 shl 16).useLines { lines ->
+                    for (line in lines) {
+                        val t = line.indexOf('\t')
+                        if (t > 0) remember(unesc(line.substring(0, t)), unesc(line.substring(t + 1)))
+                    }
+                }
+                return
+            }
+            // (an older version's JSON file: read once, written again in the new form, then removed)
+            val old = oldMemFile(slug)
+            if (old.exists()) {
+                val j = JSONObject(old.readText())
                 val m = j.optJSONObject("entries") ?: JSONObject()
-                for (k in m.keys()) memory[k] = m.getString(k)
+                for (k in m.keys()) remember(k, m.getString(k))
+                val cursor = j.optDouble("cursor", 0.0)
+                if (saveMemory(slug, cursor)) old.delete()
             }
         } catch (e: Exception) {
             Log.w(TAG, "memory file", e)
         }
     }
 
-    private fun saveMemory(slug: String, cursor: Double) {
-        try {
-            val f = memFile(slug)
-            f.parentFile?.mkdirs()
-            val m = JSONObject()
-            for ((k, v) in memory) m.put(k, v)
-            val tmp = File(f.path + ".tmp")
-            tmp.writeText(JSONObject().put("cursor", cursor).put("entries", m).toString())
-            tmp.renameTo(f)
-        } catch (e: Exception) {
-            Log.w(TAG, "memory save", e)
+    /** The memory written to its file, then the download's cursor (so a cursor is never ahead of the file). */
+    private fun saveMemory(slug: String, cursor: Double): Boolean = try {
+        val f = memFile(slug)
+        f.parentFile?.mkdirs()
+        val tmp = File(f.path + ".tmp")
+        tmp.bufferedWriter(Charsets.UTF_8, 1 shl 16).use { w ->
+            for ((k, v) in memory) {
+                w.write(esc(k)); w.write('\t'.code); w.write(esc(v)); w.write('\n'.code)
+            }
         }
+        if (!tmp.renameTo(f)) throw java.io.IOException("rename")
+        prefs.edit().putString("cursor_$slug", cursor.toString()).apply()
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "memory save", e)
+        false
     }
 
-    private fun cursorOf(slug: String): Double = try {
-        val f = memFile(slug)
-        if (f.exists()) JSONObject(f.readText()).optDouble("cursor", 0.0) else 0.0
-    } catch (e: Exception) {
-        0.0
-    }
+    private fun cursorOf(slug: String): Double =
+        if (!memFile(slug).exists()) 0.0 else prefs.getString("cursor_$slug", null)?.toDoubleOrNull() ?: 0.0
 
     /**
      * Before translating starts: the game's subtitles downloaded from the site (only what is new since
@@ -443,7 +499,7 @@ object Gamaloop {
                     val e = a.getJSONObject(i)
                     val src = e.optString("src")
                     val dst = e.optString("dst")
-                    if (src.isNotEmpty() && dst.isNotEmpty()) memory[normalize(src)] = dst
+                    if (src.isNotEmpty() && dst.isNotEmpty()) remember(normalize(src), dst)
                 }
                 got += a.length()
                 since = j.optDouble("cursor", since)
@@ -493,7 +549,7 @@ object Gamaloop {
                 val fa = ai(text)
                 if (fa.isEmpty()) DeviceTranslation("", "هوش مصنوعی پاسخی نداد.")
                 else {
-                    memory[key] = fa
+                    remember(key, fa)
                     synchronized(recent) {
                         recent.addLast(text to fa)
                         while (recent.size > 3) recent.removeFirst()
@@ -539,34 +595,61 @@ object Gamaloop {
     private fun nearest(key: String): String? {
         val n = key.length
         if (n < 10) return null
+        synchronized(noNear) { if (noNear[key] != null) return null }
         val slack = maxOf(2, n / 10)
-        var best: String? = null
+        var bestKey: String? = null
         var bestD = Int.MAX_VALUE
-        for ((k, v) in memory) {
-            if (kotlin.math.abs(k.length - n) > slack) continue
-            val d = distance(key, k, minOf(bestD - 1, slack))
-            if (d < bestD) { bestD = d; best = v }
+        // (only the lists of lengths n±slack, the nearest lengths first: a close match found early narrows the rest)
+        for (dl in 0..slack) for (len in if (dl == 0) intArrayOf(n) else intArrayOf(n - dl, n + dl)) {
+            if (dl >= bestD) break
+            val l = byLen[len] ?: continue
+            synchronized(l) {
+                for (k in l) {
+                    val d = distance(key, k, minOf(bestD - 1, slack))
+                    if (d < bestD) { bestD = d; bestKey = k; if (d <= 1) break }
+                }
+            }
+            if (bestD <= 1) break
         }
-        return best?.takeIf { 1.0 - bestD.toDouble() / n >= 0.9 }
+        val found = bestKey?.takeIf { 1.0 - bestD.toDouble() / n >= 0.9 }?.let { memory[it] }
+        if (found == null) synchronized(noNear) { noNear[key] = true }
+        return found
     }
 
-    /** Levenshtein distance, given up (returns max+1) once it is over [max]. */
+    /**
+     * Levenshtein distance, given up (returns max+1) once it is over [max]. Only the band of cells
+     * within [max] of the diagonal is worked out: the others can't give a distance of [max] or less.
+     */
     private fun distance(a: String, b: String, max: Int): Int {
         if (max < 0) return Int.MAX_VALUE
-        var prev = IntArray(b.length + 1) { it }
-        var cur = IntArray(b.length + 1)
-        for (i in 1..a.length) {
+        val n = a.length
+        val m = b.length
+        if (kotlin.math.abs(n - m) > max) return max + 1
+        val big = max + 1
+        var prev = IntArray(m + 2) { if (it <= m && it <= max) it else big }
+        var cur = IntArray(m + 2)
+        for (i in 1..n) {
+            val lo = maxOf(1, i - max)
+            val hi = minOf(m, i + max)
             cur[0] = i
-            var rowMin = cur[0]
-            for (j in 1..b.length) {
-                val c = if (a[i - 1] == b[j - 1]) 0 else 1
-                cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + c)
-                if (cur[j] < rowMin) rowMin = cur[j]
+            if (lo > 1) cur[lo - 1] = big
+            var rowMin = if (lo == 1) i else big
+            val ac = a[i - 1]
+            for (j in lo..hi) {
+                val c = if (ac == b[j - 1]) 0 else 1
+                var v = prev[j - 1] + c
+                val up = prev[j] + 1
+                if (up < v) v = up
+                val left = cur[j - 1] + 1
+                if (left < v) v = left
+                cur[j] = v
+                if (v < rowMin) rowMin = v
             }
+            cur[hi + 1] = big
             if (rowMin > max) return max + 1
             val t = prev; prev = cur; cur = t
         }
-        return prev[b.length]
+        return minOf(prev[m], big)
     }
 
     private class AiRefused(val status: Int, message: String, val code: String = "") : Exception(message)
